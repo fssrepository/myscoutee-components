@@ -23,17 +23,19 @@
       class="activities-rate-pair-inline-grid"
       data-guide-repeat-scope
       [class.activities-rate-pair-fullscreen-grid]="resolvedPresentation() === 'fullscreen'"
+      [style.--pair-split-percent]="resolvedSplitCssValue()"
       >
       @for (slot of resolvedSlots(); track trackBySlot($index, slot); let slotIndex = $index) {
         <div
-          class="activities-rate-pair-inline-card"
+          class="activities-rate-pair-inline-card activities-rate-pair-inline-layer"
           [class.activities-rate-pair-inline-card-start]="slotIndex === 0"
           [class.activities-rate-pair-inline-card-end]="slotIndex === 1"
           [class.activities-rate-pair-inline-card-woman]="slot.tone === 'woman'"
           [class.activities-rate-pair-inline-card-man]="slot.tone === 'man'"
           [class.is-pane-loading]="isLoading(slot)"
           [class.is-collapsed]="isSlotCollapsed(slot, slotIndex)"
-          [style.flex-basis]="slotFlexBasis(slotIndex)"
+          [appLazyBgImage]="currentSlideImageUrl(slot)"
+          [appLazyImageEnabled]="imagesEnabled"
           >
           @if (slot.slides.length > 1) {
             <div class="image-stack-indicators activities-rate-profile-indicators activities-rate-pair-inline-indicators">
@@ -57,20 +59,14 @@
               }
             </div>
           }
-          <div
-            class="activities-rate-pair-inline-layer"
-            [appLazyBgImage]="currentSlideImageUrl(slot)"
-            [appLazyImageEnabled]="imagesEnabled"
-            >
-            @if (currentSlideImageUrl(slot)) {
-              <span class="activities-rate-image-loader" aria-hidden="true">
-                <app-indicator kind="spinner-ring"></app-indicator>
-              </span>
-            }
-            <div class="activities-rate-pair-inline-overlay">
-              <p class="activities-rate-profile-line activities-rate-profile-line-primary">{{ currentSlide(slot)?.primaryLine }}</p>
-              <p class="activities-rate-profile-line activities-rate-profile-line-secondary">{{ currentSlide(slot)?.secondaryLine }}</p>
-            </div>
+          @if (currentSlideImageUrl(slot)) {
+            <span class="activities-rate-image-loader" aria-hidden="true">
+              <app-indicator kind="spinner-ring"></app-indicator>
+            </span>
+          }
+          <div class="activities-rate-pair-inline-overlay">
+            <p class="activities-rate-profile-line activities-rate-profile-line-primary">{{ currentSlide(slot)?.primaryLine }}</p>
+            <p class="activities-rate-profile-line activities-rate-profile-line-secondary">{{ currentSlide(slot)?.secondaryLine }}</p>
           </div>
           @if (isInteractive() && slot.slides.length > 1) {
             <div class="image-stack-hit-area activities-rate-profile-hit-area activities-rate-pair-inline-hit-area">
@@ -110,8 +106,7 @@
       }
 
       @if (resolvedPresentation() === 'fullscreen') {
-        <span class="activities-rates-pair-fullscreen-divider" aria-hidden="true"
-          [style.left]="resolvedSplitCssValue()"></span>
+        <span class="activities-rates-pair-fullscreen-divider" aria-hidden="true"></span>
       }
       @if (isSplitHandleVisible()) {
         <button
@@ -119,7 +114,6 @@
           class="activities-rates-pair-fullscreen-resize-handle"
           data-motion="none"
           data-guide-field="pair-resize"
-          [style.left]="resolvedSplitCssValue()"
           [attr.aria-label]="'pair.cards.resize.aria' | i18n"
           (pointerdown)="onSplitHandlePointerDown($event, splitContainer)"
           (touchstart)="onSplitHandleTouchStart($event, splitContainer)"

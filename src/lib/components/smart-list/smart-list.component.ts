@@ -1447,7 +1447,10 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
       query: this.currentQuery(),
       selectMode: this.resolvedSelectMode(),
       presentation: 'fullscreen',
-      imagesEnabled: this.shouldRenderHostedFullscreenOverlay(),
+      // The active card is the only one visible on fullscreen entry. Keep the
+      // stacked previews mounted, but let their images load when they become
+      // current so they do not compete for decode and GPU memory up front.
+      imagesEnabled: this.shouldRenderHostedFullscreenOverlay() && renderState !== 'default',
       renderState,
       selectItem: event => this.selectSmartListItem(item, event),
       openMenu: request => this.openItemMenu(item, request)

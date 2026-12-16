@@ -23,6 +23,7 @@ describe('rating card shared interactions', () => {
       removeEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void) => mediaListeners.delete(listener)
     }));
     vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => setTimeout(() => callback(0), 0));
+    vi.stubGlobal('cancelAnimationFrame', clearTimeout);
     vi.stubGlobal('ResizeObserver', class {
       disconnect = vi.fn();
       observe = vi.fn();
@@ -190,18 +191,22 @@ describe('rating card shared interactions', () => {
     compact = true;
     const fixture = create('pair', { ...cardData('pair'), presentation: 'fullscreen', state: 'active' });
     const root: HTMLElement = fixture.nativeElement;
-    const split = root.querySelector('.activities-rate-pair-inline-grid')!;
+    const split = root.querySelector<HTMLElement>('.activities-rate-pair-inline-grid')!;
     vi.spyOn(split, 'getBoundingClientRect').mockReturnValue({ left: 0, width: 400 } as DOMRect);
     const handle = root.querySelector<HTMLButtonElement>('.activities-rates-pair-fullscreen-resize-handle')!;
     handle.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 200 }));
     const move = new MouseEvent('pointermove', { bubbles: true, cancelable: true, clientX: 300 });
-    globalThis.dispatchEvent(move); fixture.detectChanges();
-    expect(handle.style.left).toBe('75%');
+    globalThis.dispatchEvent(move);
+    expect(split.style.getPropertyValue('--pair-split-percent')).toBe('50%');
+    vi.advanceTimersByTime(0);
+    expect(split.style.getPropertyValue('--pair-split-percent')).toBe('75%');
     fixture.componentRef.setInput('showSplitHandle', false); fixture.detectChanges();
     expect(root.querySelector('.activities-rates-pair-fullscreen-resize-handle')).toBeNull();
     expect(root.querySelector('.is-resizing')).toBeNull();
     globalThis.dispatchEvent(new MouseEvent('pointermove', { clientX: 0 }));
+    vi.advanceTimersByTime(0);
     fixture.componentRef.setInput('showSplitHandle', true); fixture.detectChanges();
-    expect(root.querySelector<HTMLElement>('.activities-rates-pair-fullscreen-resize-handle')!.style.left).toBe('75%');
+    expect(root.querySelector('.activities-rates-pair-fullscreen-resize-handle')).not.toBeNull();
+    expect(split.style.getPropertyValue('--pair-split-percent')).toBe('75%');
   });
 });

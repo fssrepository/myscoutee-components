@@ -22,6 +22,11 @@
   touch-action: pan-y;
 }
 
+.activities-rate-profile-card:has(> .activities-rate-profile-stack-pair-inline),
+.activities-rate-profile-card:has(> .activities-rate-profile-stack-pair-fullscreen) {
+  box-shadow: 0 10px 22px rgba(6, 18, 36, 0.3);
+}
+
 .activities-rate-profile-card.activities-row-item {
   cursor: default;
   transform: none;
@@ -70,7 +75,7 @@
   border-radius: 12px;
   overflow: hidden;
   border: 1px solid rgba(255, 255, 255, 0.28);
-  box-shadow: 0 10px 22px rgba(6, 18, 36, 0.3);
+  box-shadow: none;
 }
 
 .activities-rate-pair-inline-layer {
@@ -120,26 +125,36 @@
 
 // Photo controls follow the same per-image suspension as the cached photo.
 // Keep the card frame and text in place while it passes outside the viewport.
-@media (max-width: 760px) {
-  :is(.activities-rate-profile-stack, .activities-rate-pair-inline-card):has(
-    > :is(.activities-rate-profile-layer, .activities-rate-pair-inline-layer).lazy-bg-suspended
-  ) > :is(
-    .activities-rate-profile-indicators,
-    .shared-card-profile-view-btn,
-    .shared-card-status-badge,
-    .shared-card-context-avatar-badge,
-    .activities-rate-score-badge
-  ),
-  .activities-rate-profile-stack:has(.activities-rate-pair-inline-layer.lazy-bg-suspended):not(
-    :has(.activities-rate-pair-inline-layer:not(.lazy-bg-suspended))
-  ) > .activities-rate-score-badge {
-    visibility: hidden;
-    pointer-events: none;
-  }
+// The indicators and loaders are positioned outside normal flow. Removing
+// their boxes also stops the tab pulse and spinner during an in-flight load.
+:is(.activities-rate-profile-layer, .activities-rate-pair-inline-layer).lazy-bg-suspended > .activities-rate-image-loader,
+:is(.activities-rate-profile-stack, .activities-rate-pair-inline-card):has(
+  > :is(.activities-rate-profile-layer, .activities-rate-pair-inline-layer).lazy-bg-suspended
+) > :is(
+  .activities-rate-profile-indicators,
+  .shared-card-profile-view-btn,
+  .shared-card-status-badge,
+  .shared-card-context-avatar-badge,
+  .activities-rate-score-badge
+),
+.activities-rate-pair-inline-card.lazy-bg-suspended > :is(
+  .activities-rate-profile-indicators,
+  .shared-card-profile-view-btn,
+  .shared-card-status-badge,
+  .shared-card-context-avatar-badge,
+  .activities-rate-score-badge
+) {
+  display: none;
 }
 
-.activities-rate-pair-inline-layer::after,
-.activities-rate-profile-layer::after {
+.activities-rate-profile-stack:has(.activities-rate-pair-inline-card.lazy-bg-suspended):not(
+  :has(.activities-rate-pair-inline-card:not(.lazy-bg-suspended))
+) > .activities-rate-score-badge {
+  display: none;
+}
+
+.activities-rate-pair-inline-layer:not(.lazy-bg-suspended)::after,
+.activities-rate-profile-layer:not(.lazy-bg-suspended)::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -148,7 +163,7 @@
   background: linear-gradient(180deg, rgba(12, 22, 36, 0.04) 0%, rgba(7, 16, 28, 0.62) 66%, rgba(7, 16, 28, 0.84) 100%);
 }
 
-.activities-rate-pair-inline-layer .card-image-placeholder {
+.activities-rate-pair-inline-card .card-image-placeholder {
   position: absolute;
   left: 50%;
   top: 50%;

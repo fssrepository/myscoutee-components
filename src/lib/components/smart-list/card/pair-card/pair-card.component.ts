@@ -48,6 +48,10 @@ export class PairCardComponent extends RateCardBase<PairCardData> {
   private splitBounds: { left: number; width: number } | null = null;
   private splitDragStartClientX: number | null = null;
   private splitDragStartPercent: number | null = null;
+  private pendingSplitClientX: number | null = null;
+  private pendingSplitPercent: number | null = null;
+  private splitFrameHandle: number | null = null;
+  private splitContainerElement: HTMLElement | null = null;
   private dragListenersBound = false;
   private readonly onWindowPointerMove = (event: PointerEvent): void => {
     // Touch browsers also send pointer moves. The touch handler owns this drag;
@@ -63,7 +67,7 @@ export class PairCardComponent extends RateCardBase<PairCardData> {
       event.preventDefault();
     }
     event.stopPropagation();
-    this.updateSplitFromDragDelta(event.clientX);
+    this.scheduleSplitFromDragDelta(event.clientX);
   };
   private readonly onWindowPointerUp = (event: PointerEvent): void => {
     if (this.splitPointerId !== event.pointerId) {
@@ -90,7 +94,7 @@ export class PairCardComponent extends RateCardBase<PairCardData> {
     if (event.cancelable) {
       event.preventDefault();
     }
-    this.updateSplitFromDragDelta(touch.clientX);
+    this.scheduleSplitFromDragDelta(touch.clientX);
   };
   private readonly onWindowTouchEnd = (event: TouchEvent): void => {
     if (this.splitPointerId !== -1 || !event.changedTouches?.length) {
@@ -176,11 +180,6 @@ export class PairCardComponent extends RateCardBase<PairCardData> {
     return `${this.splitPercent}%`;
   }
 
-  protected slotFlexBasis(slotIndex: number): string | null {
-    if (this.resolvedPresentation() !== 'fullscreen' || !this.isCompactViewport()) return null;
-    return `${slotIndex === 0 ? this.splitPercent : 100 - this.splitPercent}%`;
-  }
-
   protected isSplitEnabled(): boolean {
     return this.resolvedPresentation() === 'fullscreen'
       && this.resolvedState() === 'active'
@@ -230,6 +229,7 @@ export class PairCardComponent extends RateCardBase<PairCardData> {
     if (bounds.width <= 0) {
       return;
     }
+    this.splitContainerElement = splitContainerElement;
     this.splitBounds = { left: bounds.left, width: bounds.width };
     this.splitPointerId = event.pointerId;
     this.splitDragStartClientX = event.clientX;
@@ -265,6 +265,7 @@ export class PairCardComponent extends RateCardBase<PairCardData> {
     if (bounds.width <= 0) {
       return;
     }
+    this.splitContainerElement = splitContainerElement;
     this.splitBounds = { left: bounds.left, width: bounds.width };
     this.splitPointerId = -1;
     this.splitDragStartClientX = touch.clientX;
@@ -329,31 +330,59 @@ export class PairCardComponent extends RateCardBase<PairCardData> {
     return this.compactViewport;
   }
 
-  private updateSplitFromDragDelta(clientX: number): void {
+  private scheduleSplitFromDragDelta(clientX: number): void {
+    this.pendingSplitClientX = clientX;
+    if (this.splitFrameHandle !== null) return;
+    if (typeof globalThis.requestAnimationFrame !== 'function') {
+      this.applyPendingSplitFromDrag();
+      return;
+    }
+    this.splitFrameHandle = globalThis.requestAnimationFrame(() => {
+      this.splitFrameHandle = null;
+      this.applyPendingSplitFromDrag();
+    });
+  }
+
+  private applyPendingSplitFromDrag(): void {
     if (!this.splitBounds || this.splitBounds.width <= 0) {
       return;
     }
+    const clientX = this.pendingSplitClientX;
+    if (clientX === null) return;
+    this.pendingSplitClientX = null;
     const startX = this.splitDragStartClientX;
     const startPercent = this.splitDragStartPercent;
     if (startX === null || startPercent === null) {
       return;
     }
     const deltaPercent = ((clientX - startX) / this.splitBounds.width) * 100;
-    this.splitPercent = Math.max(
+    const nextPercent = Math.max(
       PairCardComponent.SPLIT_MIN_PERCENT,
       Math.min(startPercent + deltaPercent, PairCardComponent.SPLIT_MAX_PERCENT)
     );
-    PairCardComponent.lastCompactSplitPercent = this.splitPercent;
-    this.cdr.detectChanges();
+    this.splitContainerElement?.style.setProperty('--pair-split-percent', `${nextPercent}%`);
+    this.pendingSplitPercent = nextPercent;
   }
 
   private stopSplitDrag(): void {
+    if (this.splitFrameHandle !== null && typeof globalThis.cancelAnimationFrame === 'function') {
+      globalThis.cancelAnimationFrame(this.splitFrameHandle);
+      this.splitFrameHandle = null;
+    }
+    this.applyPendingSplitFromDrag();
+    if (this.pendingSplitPercent !== null) {
+      this.splitPercent = this.pendingSplitPercent;
+      PairCardComponent.lastCompactSplitPercent = this.splitPercent;
+    }
+    this.pendingSplitClientX = null;
+    this.pendingSplitPercent = null;
     this.unbindDragListeners();
     this.isResizing = false;
     this.splitPointerId = null;
     this.splitBounds = null;
     this.splitDragStartClientX = null;
     this.splitDragStartPercent = null;
+    this.splitContainerElement = null;
     this.cdr.detectChanges();
   }
 

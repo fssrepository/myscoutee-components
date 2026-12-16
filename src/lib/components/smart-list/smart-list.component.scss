@@ -99,6 +99,18 @@
 
 .smart-list__fullscreen-card--active {
   z-index: 3;
+  transform-style: preserve-3d;
+  backface-visibility: hidden;
+  will-change: transform, opacity;
+}
+
+.smart-list__fullscreen-card--preview {
+  // The stacked cards are static until they become current. Avoid allocating
+  // compositor layers for their full-card surfaces while fullscreen is idle.
+  transform: none;
+  transform-style: flat;
+  backface-visibility: visible;
+  will-change: auto;
 }
 
 .smart-list__fullscreen-card-content {
@@ -998,6 +1010,14 @@
 
     &.is-inactive {
       z-index: 0;
+      // Keep the overlay and current card warm for a quick fullscreen entry.
+      // Only the two offscreen preview cards give up their compositor hints.
+      .smart-list__fullscreen-card--preview {
+        transform: none;
+        transform-style: flat;
+        backface-visibility: visible;
+        will-change: auto;
+      }
     }
   }
 

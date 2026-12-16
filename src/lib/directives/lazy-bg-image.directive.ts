@@ -335,6 +335,11 @@ export class LazyBgImageDirective implements AfterViewInit, OnChanges, OnDestroy
     this.cancelBackgroundVisibilityCheck();
     const url = this.currentUrl;
     const renderedUrl = url ? this.renderedImageUrl(url) : null;
+    // A card can become a hidden preview after its photo has loaded or
+    // while it is loading. Keep the URL, but suspend paint until reentry.
+    if (!this.appLazyImageEnabled) {
+      this.renderer.addClass(this.elementRef.nativeElement, 'lazy-bg-suspended');
+    }
     if (this.hasLoaded && this.appliedUrl === renderedUrl) {
       this.renderer.removeClass(this.elementRef.nativeElement, this.loadingClass);
       this.renderer.addClass(this.elementRef.nativeElement, this.loadedClass);
@@ -353,6 +358,7 @@ export class LazyBgImageDirective implements AfterViewInit, OnChanges, OnDestroy
     this.renderer.removeClass(this.elementRef.nativeElement, this.loadedClass);
     this.renderer.removeClass(this.elementRef.nativeElement, this.errorClass);
     if (!url || !renderedUrl) {
+      this.renderer.removeClass(this.elementRef.nativeElement, 'lazy-bg-suspended');
       this.applyLoadError();
       return;
     }
@@ -531,7 +537,7 @@ export class LazyBgImageDirective implements AfterViewInit, OnChanges, OnDestroy
     this.renderer.removeClass(this.elementRef.nativeElement, this.loadingClass);
     this.renderer.addClass(this.elementRef.nativeElement, this.loadedClass);
     LazyBgImageDirective.loadedUrls.add(url);
-    if (this.appLazyImageRetainLoaded) {
+    if (this.appLazyImageEnabled && this.appLazyImageRetainLoaded) {
       this.renderer.removeClass(this.elementRef.nativeElement, 'lazy-bg-suspended');
     }
     this.appliedUrl = url;
@@ -561,6 +567,7 @@ export class LazyBgImageDirective implements AfterViewInit, OnChanges, OnDestroy
 
   private clearBackgroundState(): void {
     this.cancelBackgroundVisibilityCheck();
+    this.renderer.removeClass(this.elementRef.nativeElement, 'lazy-bg-suspended');
     this.renderer.removeStyle(this.elementRef.nativeElement, 'background-image');
     this.renderer.removeClass(this.elementRef.nativeElement, this.loadingClass);
     this.renderer.removeClass(this.elementRef.nativeElement, this.loadedClass);

@@ -40,12 +40,32 @@ describe('retained view background images', () => {
     const { instance, element } = background(false, true);
     const original = element.style.backgroundImage;
     instance.setupObserver();
+    expect(element.classList.contains('lazy-bg-suspended')).toBe(true);
+    expect(element.style.backgroundImage).toBe(original);
     instance.appLazyImageEnabled = true;
     instance.setupObserver();
+    instance.loadBackgroundUrl('/ready.jpg');
+    expect(element.classList.contains('lazy-bg-suspended')).toBe(false);
     expect(element.style.backgroundImage).toBe(original);
     expect(element.classList.contains('lazy-bg-loaded')).toBe(true);
     expect(element.classList.contains('lazy-bg-loading')).toBe(false);
     expect(instance.loadRenderableUrl).not.toHaveBeenCalled();
+  });
+
+  it('keeps an in-flight photo suspended when its card becomes a hidden preview', async () => {
+    const { instance, element } = background(true);
+    instance.loadBackgroundUrl('/ready.jpg');
+    instance.appLazyImageEnabled = false;
+    instance.setupObserver();
+    await vi.waitFor(() => expect(element.classList.contains('lazy-bg-loaded')).toBe(true));
+    expect(element.classList.contains('lazy-bg-suspended')).toBe(true);
+    expect(element.classList.contains('lazy-bg-loading')).toBe(false);
+    expect(element.style.backgroundImage).toContain('/ready.jpg');
+    instance.appLazyImageEnabled = true;
+    instance.setupObserver();
+    instance.loadBackgroundUrl('/ready.jpg');
+    expect(element.classList.contains('lazy-bg-suspended')).toBe(false);
+    expect(instance.loadRenderableUrl).toHaveBeenCalledOnce();
   });
 
   it('does not show the previous row image when an inactive view receives a different row', () => {

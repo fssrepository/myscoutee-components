@@ -75,28 +75,18 @@
     container-type: inline-size;
   }
 
-  // Size each photo for the fully opened pane. Moving the divider crops that
-  // canvas instead of rescaling the photo with the current half-pane width.
+  // Keep each background attached to its clipped pane. The former full-width
+  // pseudo-images promoted two card-sized raster layers at once.
   .activities-rate-pair-fullscreen-grid .activities-rate-pair-inline-layer {
-    background-size: 0 0;
+    background-size: 100cqw auto;
   }
 
-  .activities-rate-pair-fullscreen-grid .activities-rate-pair-inline-layer::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 50%;
-    width: calc(100cqw - 1px);
-    transform: translate3d(-50%, 0, 0);
-    // The image canvas keeps its size while its pane changes width. Retain its
-    // raster layer instead of repainting the photo for every divider position.
-    will-change: transform;
-    background-image: inherit;
-    background-size: var(--rate-card-image-fit, cover);
-    background-position: center;
-    background-repeat: no-repeat;
-    pointer-events: none;
+  .activities-rate-pair-fullscreen-grid .activities-rate-pair-inline-card-start.activities-rate-pair-inline-layer {
+    background-position: left center;
+  }
+
+  .activities-rate-pair-fullscreen-grid .activities-rate-pair-inline-card-end.activities-rate-pair-inline-layer {
+    background-position: right center;
   }
 
   .activities-rates-pair-fullscreen-divider {
@@ -104,8 +94,9 @@
     position: absolute;
     top: var(--activities-pair-pad);
     bottom: var(--activities-pair-pad);
+    left: var(--pair-split-percent, 50%);
     width: 1px;
-    transform: translateX(-0.5px);
+    margin-left: -0.5px;
     background: rgba(34, 54, 84, 0.58);
     pointer-events: none;
     z-index: 22;
@@ -117,7 +108,7 @@
   }
 
   .activities-rates-fullscreen .activities-rate-pair-fullscreen-grid .activities-rate-pair-inline-card-start {
-    flex: 0 0 50%;
+    flex: 0 0 var(--pair-split-percent, 50%);
     width: auto;
     border-top-right-radius: 0;
     border-bottom-right-radius: 0;
@@ -125,7 +116,7 @@
   }
 
   .activities-rates-fullscreen .activities-rate-pair-fullscreen-grid .activities-rate-pair-inline-card-end {
-    flex: 0 0 50%;
+    flex: 0 0 calc(100% - var(--pair-split-percent, 50%));
     width: auto;
     border-top-left-radius: 0;
     border-bottom-left-radius: 0;
@@ -147,12 +138,12 @@
     pointer-events: auto;
     top: 32%;
     bottom: 32%;
+    left: var(--pair-split-percent, 50%);
     width: 36px;
-    transform: translate3d(-50%, 0, 0);
-    will-change: transform;
+    margin: 0 0 0 -18px;
+    transform: none;
     border: 0;
     padding: 0;
-    margin: 0;
     background: transparent;
     z-index: 40;
     touch-action: none;
