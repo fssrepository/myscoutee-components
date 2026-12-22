@@ -2,7 +2,7 @@
 export interface TourDialogSection { id: string; title: string; contentHtml: string; guideStepId?: string | null; }
 export interface TourDialogStep { id: string; group: string; order: number; label: string; description: string; }
 export interface TourDialogModel {
-  open: boolean; loading: boolean; loadError: boolean; noGuide: boolean; visible: boolean;
+  open: boolean; loading: boolean; loadError: boolean; noGuide: boolean;
   contextKey: string | null; stepIndex: number; fields: TourDialogStep[];
   content: { title: string; sections: TourDialogSection[] } | null;
   labels: { heading: string; close: string; back: string; next: string; done: string;

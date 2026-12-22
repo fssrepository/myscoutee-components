@@ -1,4 +1,5 @@
 import type {
+  AppMenuContent,
   AppMenuCounter,
   AppMenuCounterValue,
   AppMenuGroup,
@@ -19,25 +20,34 @@ export interface AppMenuModelSummaryResult {
 }
 
 export interface AppMenuModelSummarySelection {
-  active: boolean;
   value: unknown;
-  valueKey?: AppMenuValueKey | null;
 }
 
-export function appMenuModelGroups<TId extends string = string, TContext = unknown>(
-  model: AppMenuModel<TId, TContext> | null | undefined,
-  fallback: readonly AppMenuGroup<TId, TContext>[] = []
-): readonly AppMenuGroup<TId, TContext>[] {
-  return model?.groups ?? model?.nodes ?? fallback;
+export function visitAppMenuItems<TId extends string, TContext>(
+  menu: AppMenuContent<TId, TContext>,
+  visit: (item: AppMenuItem<TId, TContext>, palette?: AppMenuGroup<TId, TContext>['palette']) => void
+): void {
+  const seen = new Set<AppMenuItem<TId, TContext>>();
+  function walk(content: AppMenuContent<TId, TContext>, palette?: AppMenuGroup<TId, TContext>['palette']): void {
+    for (const item of content.items ?? []) {
+      if (seen.has(item)) continue;
+      seen.add(item);
+      visit(item, palette);
+      walk(item, palette);
+    }
+    for (const group of content.model?.groups ?? []) {
+      walk(group, group.palette);
+    }
+  }
+  walk(menu);
 }
 
 export function appMenuModelSummary<TId extends string = string, TContext = unknown>(
   model: AppMenuModel<TId, TContext> | null | undefined,
-  fallbackGroups: readonly AppMenuGroup<TId, TContext>[] = [],
   selection: AppMenuModelSummarySelection | null = null
 ): AppMenuModelSummaryResult {
   const summary = model?.summary ?? null;
-  if (!summary) {
+  if (!model || !summary) {
     return {
       label: '',
       counter: null,
@@ -45,7 +55,7 @@ export function appMenuModelSummary<TId extends string = string, TContext = unkn
     };
   }
 
-  const labels = appMenuSelectedLabels(appMenuModelGroups(model, fallbackGroups), selection);
+  const labels = appMenuSelectedLabels(model, selection);
   const maxLabels = Math.max(1, Math.trunc(Number(summary.maxLabels) || 1));
   const visibleLabels = labels.slice(0, maxLabels);
   const label = visibleLabels.length > 0
@@ -69,18 +79,12 @@ export function appMenuResolveLiveValue<T>(value: AppMenuLiveValue<T> | null | u
 
 export function appMenuAlertCounter<TId extends string = string, TContext = unknown>(
   items: readonly AppMenuItem<TId, TContext>[] = [],
-  model: AppMenuModel<TId, TContext> | null | undefined = null,
-  fallbackGroups: readonly AppMenuGroup<TId, TContext>[] = []
+  model: AppMenuModel<TId, TContext> | null | undefined = null
 ): AppMenuCounter | AppMenuCounterValue | null {
-  const visited = new Set<AppMenuItem<TId, TContext>>();
   let numericTotal = 0;
   let fallbackLabel = '';
 
-  const collect = (item: AppMenuItem<TId, TContext>): void => {
-    if (visited.has(item)) {
-      return;
-    }
-    visited.add(item);
+  visitAppMenuItems({ items, model }, item => {
     if (item.counterTone === 'alert') {
       const value = appMenuCounterValue(item.counter);
       if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
@@ -89,24 +93,7 @@ export function appMenuAlertCounter<TId extends string = string, TContext = unkn
         fallbackLabel = `${value ?? ''}`.trim();
       }
     }
-    for (const child of item.items ?? []) {
-      collect(child);
-    }
-    for (const group of appMenuModelGroups(item.model, item.groups ?? [])) {
-      for (const child of group.items ?? []) {
-        collect(child);
-      }
-    }
-  };
-
-  for (const item of items) {
-    collect(item);
-  }
-  for (const group of appMenuModelGroups(model, fallbackGroups)) {
-    for (const item of group.items ?? []) {
-      collect(item);
-    }
-  }
+  });
   if (numericTotal > 0) {
     return { value: numericTotal, max: 99 };
   }
@@ -129,16 +116,28 @@ export function appMenuCounterValue(counter: AppMenuCounter | AppMenuCounterValu
   return appMenuResolveLiveValue(appMenuCounterConfig(counter)?.value ?? null);
 }
 
+function counterVisible(value: number | string | null | undefined): boolean {
+  return typeof value === 'number' ? Number.isFinite(value) && value > 0 : !!value?.trim();
+}
+
+function counterLabel(value: number | string | null | undefined, limit?: number): string {
+  if (typeof value !== 'number') return String(value ?? '').trim();
+  const max = Math.max(1, Math.trunc(Number(limit) || 99));
+  return value > max ? `${max}+` : String(Math.trunc(value));
+}
+
 export function appMenuCounterVisible(counter: AppMenuCounter | AppMenuCounterValue | null | undefined): boolean {
-  const value = appMenuCounterValue(counter);
-  return typeof value === 'number' ? Number.isFinite(value) && value > 0 : `${value ?? ''}`.trim().length > 0;
+  return counterVisible(appMenuCounterValue(counter));
 }
 
 export function appMenuCounterLabel(counter: AppMenuCounter | AppMenuCounterValue | null | undefined): string {
-  const value = appMenuCounterValue(counter);
-  if (typeof value !== 'number') return `${value ?? ''}`.trim();
-  const max = Math.max(1, Math.trunc(Number(appMenuCounterConfig(counter)?.max) || 99));
-  return value > max ? `${max}+` : `${Math.trunc(value)}`;
+  return counterLabel(appMenuCounterValue(counter), appMenuCounterConfig(counter)?.max);
+}
+
+export function appMenuVisibleCounterLabel(counter: AppMenuCounter | AppMenuCounterValue | null | undefined): string {
+  const config = appMenuCounterConfig(counter);
+  const value = appMenuResolveLiveValue(config?.value);
+  return counterVisible(value) ? counterLabel(value, config?.max) : '';
 }
 
 export function appMenuTriggerImageUrl(trigger: AppMenuTrigger | null): string {
@@ -153,9 +152,11 @@ export function appMenuImageLabelFallback(label: string): string {
   return Array.from(label.trim())[0]?.toLocaleUpperCase() ?? '';
 }
 
-export function appMenuTriggerImageFallback(trigger: AppMenuTrigger | null, label: () => string): string {
+export function appMenuTriggerImageFallback(
+  trigger: AppMenuTrigger | null, label: () => string, imageUrl?: string
+): string {
   const configured = `${appMenuResolveLiveValue(trigger?.imageFallback) ?? ''}`.trim();
-  return configured || (appMenuTriggerImageUrl(trigger) ? appMenuImageLabelFallback(label()) : '');
+  return configured || ((imageUrl ?? appMenuTriggerImageUrl(trigger)) ? appMenuImageLabelFallback(label()) : '');
 }
 
 export function appMenuTriggerIcon(
@@ -188,69 +189,40 @@ export function appMenuTriggerTrailingIcon(
 }
 
 function appMenuSelectedLabels<TId extends string, TContext>(
-  groups: readonly AppMenuGroup<TId, TContext>[],
+  model: AppMenuModel<TId, TContext>,
   selection: AppMenuModelSummarySelection | null
 ): string[] {
   const selectedLabels: string[] = [];
   const seenLabels = new Set<string>();
-  for (const group of groups) {
-    for (const item of group.items ?? []) {
-      collectSelectedItemLabels(item, selectedLabels, seenLabels, selection);
-    }
-  }
-  return selectedLabels;
-}
-
-function collectSelectedItemLabels<TId extends string, TContext>(
-  item: AppMenuItem<TId, TContext>,
-  selectedLabels: string[],
-  seenLabels: Set<string>,
-  selection: AppMenuModelSummarySelection | null
-): void {
-  const kind = item.kind ?? 'action';
-  if (kind !== 'divider' && kind !== 'section' && isActiveItem(item, selection)) {
+  visitAppMenuItems({ model }, item => {
+    if (item.kind === 'divider' || item.kind === 'section') return;
+    if (!appMenuResolveLiveValue(item.active) && !appMenuResolveLiveValue(item.checked)
+      && (!selection || !appMenuItemSelectedByValue(item, selection.value, model.valueKey))) return;
     const label = `${appMenuResolveLiveValue(item.label) ?? ''}`.trim();
     const key = label.toLowerCase();
     if (label && !seenLabels.has(key)) {
       selectedLabels.push(label);
       seenLabels.add(key);
     }
-  }
-  for (const child of item.items ?? []) {
-    collectSelectedItemLabels(child, selectedLabels, seenLabels, selection);
-  }
-  for (const group of appMenuModelGroups(item.model, item.groups ?? [])) {
-    for (const child of group.items ?? []) {
-      collectSelectedItemLabels(child, selectedLabels, seenLabels, selection);
-    }
-  }
+  });
+  return selectedLabels;
 }
 
-function isActiveItem<TId extends string, TContext>(
-  item: AppMenuItem<TId, TContext>,
-  selection: AppMenuModelSummarySelection | null
+export function appMenuItemSelectedByValue<TId extends string, TContext>(
+  item: AppMenuItem<TId, TContext>, selectedValue: unknown, valueKey?: AppMenuValueKey | null
 ): boolean {
-  return appMenuResolveLiveValue(item.active) === true
-    || appMenuResolveLiveValue(item.checked) === true
-    || isSelectedByValue(item, selection);
-}
-
-function isSelectedByValue<TId extends string, TContext>(
-  item: AppMenuItem<TId, TContext>,
-  selection: AppMenuModelSummarySelection | null
-): boolean {
-  if (!selection?.active) {
-    return false;
-  }
   const itemValue = item.value !== undefined ? item.value : item.id;
-  const selectedValue = selection.value;
   if (Array.isArray(selectedValue)) {
-    return selectedValue.some(value => appMenuValuesEqual(value, itemValue, selection.valueKey));
+    return selectedValue.some(value => appMenuValuesEqual(value, itemValue, valueKey));
   }
-  return appMenuValuesEqual(selectedValue, itemValue, selection.valueKey);
+  return appMenuValuesEqual(selectedValue, itemValue, valueKey);
 }
 
-function appMenuValuesEqual(first: unknown, second: unknown, valueKey: AppMenuValueKey | null | undefined): boolean {
+export function appMenuValuesEqual(first: unknown, second: unknown, valueKey?: AppMenuValueKey | null): boolean {
+  if (Array.isArray(first) && Array.isArray(second)) {
+    return first.length === second.length
+      && first.every((value, index) => appMenuValuesEqual(value, second[index], valueKey));
+  }
   if (!valueKey) {
     return Object.is(first, second);
   }
@@ -284,20 +256,9 @@ function appMenuSummaryCounter(
 
 /** Current menu inventory for the guide, including items in unopened branches. */
 export function appMenuGuideItemIds(
-  items: readonly AppMenuItem[] = [], model: AppMenuModel | null = null,
-  groups: readonly AppMenuGroup[] = []
+  items: readonly AppMenuItem[] = [], model: AppMenuModel | null = null
 ): string {
   const ids = new Set<string>();
-  const visit = (item: AppMenuItem): void => {
-    const id = item.guideId ?? item.id;
-    if (ids.has(id)) return;
-    ids.add(id);
-    for (const child of item.items ?? []) visit(child);
-    for (const group of appMenuModelGroups(item.model, item.groups ?? [])) {
-      for (const child of group.items ?? []) visit(child);
-    }
-  };
-  for (const item of items) visit(item);
-  for (const group of appMenuModelGroups(model, groups)) for (const item of group.items ?? []) visit(item);
+  visitAppMenuItems({ items, model }, item => ids.add(item.guideId ?? item.id));
   return [...ids].join('\n');
 }

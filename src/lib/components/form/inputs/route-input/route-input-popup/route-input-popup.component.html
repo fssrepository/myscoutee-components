@@ -1,5 +1,5 @@
 @if (editor; as editor) {
-  <app-popup [model]="routePopupModel(editor)" [zIndex]="editor.zIndex">
+  <app-popup [model]="popup" [zIndex]="editor.zIndex">
     <div class="route-input-popup__body">
       <div class="route-input-popup__toolbar">
         <span>{{ 'route.stops.title' | i18n }}</span>
@@ -7,7 +7,7 @@
           <button
             type="button"
             class="route-input-popup__icon-btn route-input-popup__main-map-btn"
-            [disabled]="!canOpenRouteMap(editor)"
+            [disabled]="!canMap"
             (click)="openRouteMap(editor, $event)"
             [attr.aria-label]="'route.map.open.aria' | i18n"
           >
@@ -34,7 +34,8 @@
         [cdkDropListDisabled]="editor.readOnly || editor.saving"
         (cdkDropListDropped)="dropStop(editor, $event)"
       >
-        @for (stop of visibleStops(editor); track routeStopTrack(stop, $index); let stopIndex = $index) {
+        @for (row of stops; track row.id; let stopIndex = $index) {
+          @let stop = row.value;
           <div
             class="route-input-popup__row"
             cdkDrag
@@ -60,7 +61,7 @@
             <button
               type="button"
               class="route-input-popup__icon-btn route-input-popup__map-btn"
-              [disabled]="editor.saving || !stop.trim()"
+              [disabled]="editor.saving || row.empty"
               (click)="openStopMap(editor, stop, $event)"
               [attr.aria-label]="'route.stop.map.aria' | i18n"
             >
@@ -79,14 +80,14 @@
             }
           </div>
         }
-        @if (editor.readOnly && visibleStops(editor).length === 0) {
+        @if (editor.readOnly && stops.length === 0) {
           <div class="route-input-popup__empty">
             <span>{{ 'route.empty.description' | i18n }}</span>
           </div>
         }
       </div>
-      @if (saveErrorMessage(editor)) {
-        <p class="route-input-popup__error">{{ saveErrorMessage(editor) }}</p>
+      @if (error) {
+        <p class="route-input-popup__error">{{ error }}</p>
       }
     </div>
   </app-popup>

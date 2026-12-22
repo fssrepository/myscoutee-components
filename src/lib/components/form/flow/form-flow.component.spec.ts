@@ -2,9 +2,32 @@ import { TestBed } from '@angular/core/testing';
 
 import { type FormFlowControlModel, FormFlowComponent, type LinkInputConfig } from '../../../../public-api';
 
-import { UI_TRANSLATIONS } from '../../../../public-api';
+import { appMenuResolveLiveValue, UI_TRANSLATIONS } from '../../../../public-api';
 
 describe('FormFlowComponent controls', () => {
+  it('renders date metadata from the model and inherits the time field label and requirement', async () => {
+    const fixture = TestBed.createComponent(FormFlowComponent);
+    fixture.componentRef.setInput('model', {
+      layout: 'grouped', header: false, deferPreparation: false,
+      steps: [{ id: 'basics', title: 'Basics', controls: [
+        { id: 'birthday', kind: 'date', bind: 'birthday', config: { model: { meta: { kind: 'horoscope' } } } },
+        { id: 'start', kind: 'date', bind: 'start', label: 'Start', required: true, config: { model: { mode: 'time' } } }
+      ] }]
+    });
+    fixture.componentInstance.writeValue({ birthday: '1974-10-04', start: '08:05' });
+    fixture.detectChanges();
+    // NgModel schedules its first write in a microtask.
+    await Promise.resolve();
+    await fixture.whenStable();
+    const root: HTMLElement = fixture.nativeElement;
+    expect(root.querySelector('.date-input--with-meta')?.textContent).toContain('libra');
+    const time = root.querySelector('.date-input--time')!;
+    expect(time.querySelector('.date-input__label')?.textContent).toContain('Start');
+    expect(time.querySelector('.date-input__label strong')?.textContent).toBe('*');
+    expect(time.querySelectorAll('input')).toHaveLength(1);
+    fixture.destroy();
+  });
+
   it('associates native field labels with unique controls across simultaneous forms', () => {
     TestBed.configureTestingModule({ imports: [FormFlowComponent], providers: [
       { provide: UI_TRANSLATIONS, useValue: { revision: () => 0, translate: (text: string) => text } }
@@ -60,6 +83,157 @@ describe('FormFlowComponent controls', () => {
     fixture.componentInstance.setDisabledState(true); fixture.detectChanges();
     expect(button.disabled).toBe(true); button.click();
     expect(changed).toHaveBeenCalledTimes(2);
+  });
+
+  it('matches the same object and live label in the menu trigger and form summary', () => {
+    const fixture = TestBed.createComponent(FormFlowComponent);
+    const form = fixture.componentInstance;
+    const view = form as unknown as {
+      fieldSteps: { controls: { menu: { trigger: { label: () => string; palette: string } } }[] }[];
+      summaryValue(control: FormFlowControlModel): string;
+    };
+    let label = 'Selected';
+    const control: FormFlowControlModel = {
+      id: 'choice', bind: 'choice', kind: 'menu',
+      config: {
+        trigger: { label: 'Pick' },
+        model: { valueKey: 'id', groups: [{ id: 'top', items: [{
+          id: 'open', model: { groups: [{ id: 'choices', palette: 'teal', items: [
+            { id: 'a', label: 'Other', value: { id: 1 } },
+            { id: 'b', label: () => label, value: { id: 2 } }
+          ] }] }
+        }] }] }
+      }
+    };
+    fixture.componentRef.setInput('model', {steps: [{id: 'step', title: 'Choose', controls: [control]}]});
+    form.writeValue({ choice: { id: 2 } });
+    fixture.detectChanges();
+    const trigger = view.fieldSteps[0].controls[0].menu.trigger;
+    expect(trigger.palette).toBe('teal');
+    expect(appMenuResolveLiveValue(trigger.label)).toBe(label);
+    expect(view.summaryValue(control)).toBe(label);
+    label = 'Updated';
+    expect(appMenuResolveLiveValue(trigger.label)).toBe(label);
+    expect(view.summaryValue(control)).toBe(label);
+  });
+
+  it('refreshes related fields without preparing unchanged profile fields during typing', () => {
+    const fixture = TestBed.createComponent(FormFlowComponent);
+    const form = fixture.componentInstance;
+    const controls = Array.from({length: 20}, (_, i) => ({
+      id: 'field' + i, bind: 'field' + i, kind: 'text', label: 'Field ' + i, required: true
+    }));
+    fixture.componentRef.setInput('model', {
+      layout: 'grouped', header: false, deferPreparation: false, steps: [{ id: 'profile', title: '', controls }]
+    });
+    fixture.detectChanges();
+    form.writeValue({ field0: 'Before' });
+    fixture.detectChanges();
+    const fields = form['fieldSteps'][0].controls;
+    const untouched = fields.slice(1);
+    const inputs = fixture.nativeElement.querySelectorAll('input[type=text]') as NodeListOf<HTMLInputElement>;
+    expect(inputs).toHaveLength(20);
+    const reads = vi.spyOn(form as unknown as { controlTextValue(c: FormFlowControlModel): string }, 'controlTextValue');
+    for (let i = 0; i < 20; i++) {
+      fixture.changeDetectorRef.markForCheck();
+      fixture.detectChanges();
+    }
+    expect(reads).not.toHaveBeenCalled();
+    inputs[0].value = 'After';
+    inputs[0].dispatchEvent(new Event('input', { bubbles: true }));
+    fixture.detectChanges();
+    expect(fields[0].value).toBe('After');
+    expect(fields[0].missing).toBe(false);
+    expect(reads).toHaveBeenCalledTimes(1);
+    untouched.forEach((field, index) => expect(fields[index + 1]).toBe(field));
+  });
+
+  it('keeps ordinary summaries ready while live formatters and other-field validation follow edits', async () => {
+    const fixture = TestBed.createComponent(FormFlowComponent);
+    const form = fixture.componentInstance;
+    const checks: string[] = [];
+    const controls = [
+      { id: 'name', kind: 'text', bind: 'name', label: 'Name' },
+      { id: 'code', kind: 'text', bind: 'code', label: 'Code',
+        validationError: (value: string, all: { name: string }) => {
+          checks.push(value);
+          return all.name === 'New' ? 'Check code' : '';
+        } },
+      { id: 'live', kind: 'review', label: 'Review',
+        summary: { value: (all: { name: string }) => 'Seen ' + all.name } },
+      { id: 'hidden', kind: 'text', bind: 'hidden', summary: { hidden: true } }
+    ];
+    fixture.componentRef.setInput('model', {
+      deferPreparation: false, summary: { emptyLabel: 'Missing' },
+      steps: [{ id: 'first', title: 'First', controls }]
+    });
+    form.writeValue({ name: 'Old', code: 'A' });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const host = fixture.nativeElement as HTMLElement;
+    const rows = () => Array.from(host.querySelectorAll('.form-flow__summary-panel dd'), row => row.textContent?.trim());
+    expect(rows()).toEqual(['Old', 'A', 'Seen Old']);
+    const read = vi.spyOn(form as unknown as { controlValue(c: FormFlowControlModel): unknown }, 'controlValue');
+    for (let i = 0; i < 4; i++) {
+      fixture.componentRef.changeDetectorRef.markForCheck();
+      fixture.detectChanges();
+    }
+    expect(read).not.toHaveBeenCalled();
+    const input = host.querySelector('input')!;
+    input.value = 'New';
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(rows()).toEqual(['New', 'A', 'Seen New']);
+    expect(host.querySelector('.form-flow__static')?.textContent).toContain('Seen New');
+    expect(host.querySelector('[data-control-id="code"]')?.textContent).toContain('Check code');
+    expect(checks.at(-1)).toBe('A');
+    form.writeValue({ name: 'Other' });
+    fixture.detectChanges();
+    expect(rows()).toEqual(['Other', 'Missing', 'Seen Other']);
+  });
+
+  it('uses the same required state for progress, navigation and save after edits and external writes', async () => {
+    const fixture = TestBed.createComponent(FormFlowComponent);
+    const form = fixture.componentInstance;
+    const name = { id: 'name', kind: 'text', bind: 'person.name', required: true };
+    const other = { id: 'other', kind: 'text', bind: 'person.other' };
+    fixture.componentRef.setInput('model', {
+      deferPreparation: false, save: { label: 'Save' }, summary: { enabled: false },
+      steps: [
+        { id: 'first', title: 'First', controls: [name, other] },
+        { id: 'last', title: 'Last', controls: [{ ...name, id: 'alias', bind: ['person', 'name'] }] }
+      ]
+    });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const root: HTMLElement = fixture.nativeElement;
+    const next = root.querySelector<HTMLButtonElement>('.form-flow__nav--next')!;
+    expect(next.disabled).toBe(true);
+    const sibling = form['fieldSteps'][0].controls[1];
+    const input = root.querySelector('input')!;
+    input.value = 'Sam';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    fixture.detectChanges();
+    expect(form['fieldSteps'][0].controls[1]).toBe(sibling);
+    expect(form['fieldSteps'][1].controls[0].value).toBe('Sam');
+    expect(next.disabled).toBe(false);
+    next.click();
+    fixture.detectChanges();
+    const save = root.querySelector<HTMLButtonElement>('.form-flow__save')!;
+    expect(save.disabled).toBe(false);
+    form.writeValue({ person: {} });
+    fixture.detectChanges();
+    expect(save.title).toContain('2 required');
+    expect(save.disabled).toBe(true);
+    form.writeValue({ person: { name: 'Sam' } });
+    for (const disabled of [true, false]) {
+      form.setDisabledState(disabled);
+      fixture.detectChanges();
+      expect(save.disabled).toBe(disabled);
+    }
+    fixture.componentRef.setInput('saving', true);
+    fixture.detectChanges();
+    expect(save.disabled).toBe(true);
   });
 
   it('emits an unbound menu action without replacing the form with its item ID', () => {
@@ -215,7 +389,7 @@ describe('FormFlowComponent initial rendering', () => {
     const cancelled = TestBed.createComponent(FormFlowComponent);
     cancelled.detectChanges();
     cancelled.destroy(); paint(); paint();
-    expect((cancelled.componentInstance as any).preparing()).toBe(true);
+    expect(cancelled.componentInstance['view'].busy).toBe(true);
   });
 });
 

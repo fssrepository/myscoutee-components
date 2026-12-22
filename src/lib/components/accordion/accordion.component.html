@@ -1,27 +1,28 @@
-@if (items().length > 0) {
+@if (rows.length > 0) {
   <div class="ui-accordion">
-    @for (item of items(); track trackById($index, item)) {
+    @for (row of rows; track row.item.id) {
+      @let item = row.item;
       <article
         class="ui-accordion__item"
-        [class.is-open]="isOpen(item)"
-        [class.is-selected]="isSelected(item)"
+        [class.is-open]="item.open === true"
+        [class.is-selected]="item.selected === true"
         [class.is-disabled]="item.disabled"
-        [attr.data-palette]="itemPalette(item)"
-        [attr.data-label-size]="itemLabelSize(item)"
+        [attr.data-palette]="item.palette ?? 'default'"
+        [attr.data-label-size]="model?.labelSize ?? 'default'"
       >
         <header
           class="ui-accordion__header"
           [attr.data-guide-field]="item.guideFieldId ?? null"
           [attr.data-guide-activate-on-step]="item.guideActivateOnStep ? 'true' : null"
-          [attr.data-guide-active]="item.guideActivateOnStep ? (isOpen(item) ? 'true' : 'false') : null"
+          [attr.data-guide-active]="item.guideActivateOnStep ? (item.open === true ? 'true' : 'false') : null"
           data-motion="none"
           role="button"
           tabindex="0"
-          [attr.aria-expanded]="isOpen(item)"
-          [attr.aria-label]="(isOpen(item) ? 'Collapse ' : 'Expand ') + item.title"
+          [attr.aria-expanded]="item.open === true"
+          [attr.aria-label]="(item.open === true ? 'Collapse ' : 'Expand ') + item.title"
           (click)="toggle(item, $event)"
           (keydown.enter)="toggle(item, $event)"
-          (keydown.space)="toggle(item, $event); $event.preventDefault()"
+          (keydown.space)="toggle(item, $event)"
         >
           @if (item.icon) {
             <span class="ui-accordion__icon">
@@ -34,10 +35,10 @@
               <small>{{ item.subtitle }}</small>
             }
           </span>
-          @if (badges(item); as itemBadges) {
-            @if (itemBadges.length > 0) {
+          @if (row.badges.length > 0) {
               <span class="ui-accordion__badges">
-                @for (badge of itemBadges; track trackByBadge($index, badge)) {
+                @for (entry of row.badges; track entry.id) {
+                  @let badge = entry.badge;
                   <span
                     class="ui-accordion__badge"
                     [attr.data-palette]="badge.palette ?? null"
@@ -51,51 +52,43 @@
                   </span>
                 }
               </span>
-            }
           }
-          @if (isSelectable(item)) {
+          @if (item.selectable === true) {
+            @let selection = row.selection();
             <button
               type="button"
               class="ui-accordion__select"
-              [class.is-selected]="isSelected(item)"
-              [attr.aria-pressed]="isSelected(item)"
-              [attr.aria-label]="selectionAriaLabel(item)"
-              (keydown)="$event.stopPropagation()"
+              [class.is-selected]="item.selected === true"
+              [attr.aria-pressed]="item.selected === true"
+              [attr.aria-label]="item.selected === true ? selection.clear : selection.set"
               (click)="toggleSelection(item, $event)"
             >
-              @if (isSelected(item)) {
+              @if (item.selected === true) {
                 <mat-icon>check</mat-icon>
               } @else {
                 <span class="ui-accordion__select-glyph" aria-hidden="true"></span>
               }
             </button>
           }
-          @if (actionMenu(item); as menu) {
+          @if (item.actionMenu; as menu) {
             <span
               class="ui-accordion__model-actions"
               (click)="$event.stopPropagation()"
-              (keydown)="$event.stopPropagation()"
             >
-              <app-menu
+              <app-menu-trigger
                 class="ui-accordion__action-menu"
                 [attr.data-guide-control]="menu.guideControlId ?? null"
-                [kind]="menu.kind ?? 'select'"
                 [trigger]="menu.trigger ?? null"
                 [items]="menu.items ?? []"
                 [model]="menu.model ?? null"
-                [panelAlign]="menu.panelAlign ?? 'auto'"
-                [panelMode]="menu.panelMode ?? 'auto'"
-                [mobileBreakpointPx]="menu.mobileBreakpointPx ?? 760"
-                [closeOnSelect]="menu.closeOnSelect ?? true"
-                (itemSelect)="onActionMenuSelect(item, $event)"
-              ></app-menu>
+              />
             </span>
           }
           <span class="ui-accordion__caret-btn" aria-hidden="true">
             <mat-icon class="ui-accordion__arrow">expand_more</mat-icon>
           </span>
         </header>
-        @if (isOpen(item)) {
+        @if (item.open === true) {
           <section class="ui-accordion__body">
             @if (itemTemplate) {
               <ng-container

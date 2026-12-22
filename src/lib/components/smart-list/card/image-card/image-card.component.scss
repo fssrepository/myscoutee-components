@@ -1,3 +1,5 @@
+@use '../../../../../../styles/viewport' as ui;
+
 :host {
   display: block;
   min-width: 0;
@@ -449,7 +451,7 @@
   display: block;
 }
 
-@media (max-width: 760px) {
+@include ui.mobile {
   .ui-image-card--layout-overlay {
     min-height: 190px;
   }

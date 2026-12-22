@@ -1,17 +1,13 @@
+import { CardMenuTriggerDirective } from '../card-menu-trigger.directive';
 import { buildCardMenuItems } from '../card-menu.helpers';
-import { inject as injectImageUrls } from '@angular/core';
 import { UI_IMAGE_URLS } from '../../../../foundation/media/image-urls';
 import { clampNumber } from '../../../../foundation/utils/number-utils';
 import { CommonModule } from '@angular/common';
 import {
   ChangeDetectionStrategy,
-  ChangeDetectorRef,
   Component,
-  ElementRef,
   EventEmitter,
-  HostListener,
   Input,
-  OnDestroy,
   OnChanges,
   Output,
   inject
@@ -22,31 +18,26 @@ import { LazyBgImageDirective } from '../../../../directives/lazy-bg-image.direc
 import { I18nPipe } from '@fssrepository/myscoutee-components/foundation';
 import { IndicatorComponent } from '../../../indicator/index';
 import { CounterBadgePipe } from '../../../../pipes/counter-badge.pipe';
-import {
-  AppMenuTriggerComponent,
-  type AppMenuItem,
-  type AppMenuTrigger
-} from '../../../menu/index';
 import type {
   CardClickEvent,
   InfoCardData,
   InfoCardFooterChip,
   CardMenuAction,
-  CardMenuActionId,
-  CardMenuActionConfig,
   CardMenuActionEvent,
   CardMenuRequestEvent,
-  CardMenuTriggerRect,
   InfoCardOverlayAccessory,
-  InfoCardOverlayLayout,
   InfoCardOverlayAction,
-  InfoCardOverlayShape,
-  InfoCardDetailStyle,
-  InfoCardMediaTone,
   InfoCardOverlayTone,
-  InfoCardOverlayVariant
 } from '../card.types';
 import { CARD_MENU_ACTIONS } from '../card.types';
+
+// Static bottom badges support a subset of the interactive overlay tones.
+const BOTTOM_TONES = new Set<InfoCardOverlayTone>([
+  'stage-scheduled', 'stage-active', 'stage-finalized', 'stage-suspended', 'deleted',
+  'public', 'stage-review', 'neutral', 'orange', 'teal',
+  'purple', 'green', 'amber', 'slate', 'violet',
+  'danger', 'stage', 'blocked'
+]);
 
 @Component({
   selector: 'app-info-card',
@@ -58,33 +49,64 @@ import { CARD_MENU_ACTIONS } from '../card.types';
     IndicatorComponent,
     CounterBadgePipe,
     I18nPipe,
-    AppMenuTriggerComponent
+    CardMenuTriggerDirective
   ],
   templateUrl: './info-card.component.html',
   styleUrl: './info-card.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush
 })
-export class InfoCardComponent implements OnDestroy, OnChanges {
-  private readonly imageUrls = injectImageUrls(UI_IMAGE_URLS);
+export class InfoCardComponent implements OnChanges {
+  private readonly imageUrls = inject(UI_IMAGE_URLS);
   protected imageIndex = 0;
   private imageSequence = '';
+  protected classes: string[] = [];
+  protected accentHue: string | null = null;
+  protected imageUrl: string | null = null;
+  protected titleMedia = false;
+  protected mediaIcon = '';
+  protected mediaTitle = '';
+  protected mediaSubtitle = '';
+  protected start: ReturnType<InfoCardComponent['prepareOverlay']> = null;
+  protected end: ReturnType<InfoCardComponent['prepareOverlay']> = null;
+  protected bottom: Array<ReturnType<InfoCardComponent['prepareOverlay']>> = [];
+  protected metaRows: readonly string[] = [];
+  protected lines = 2;
+  protected menuVisible = false;
+  protected guideItems = '';
+  protected chips: Array<InfoCardFooterChip & { key: string; classes: string[]; interactive: boolean }> = [];
+  protected footerActions = false;
+
   ngOnChanges(): void {
     const sequence = JSON.stringify([this.card?.id, this.card?.imageUrls]);
     if (sequence !== this.imageSequence) { this.imageIndex = 0; this.imageSequence = sequence; }
+    const card = this.card;
+    this.classes = this.rootClassList();
+    this.accentHue = this.cardAccentHue();
+    this.titleMedia = card?.mediaMode === 'title';
+    this.imageUrl = this.cardImageUrl();
+    this.mediaTitle = (card?.mediaTitle ?? card?.title ?? '').trim();
+    this.mediaSubtitle = (card?.mediaSubtitle ?? '').trim();
+    this.mediaIcon = (card?.mediaIcon ?? card?.leadingIcon?.icon ?? '').trim();
+    this.start = this.prepareOverlay(card?.mediaStart);
+    this.end = this.prepareOverlay(card?.mediaEnd);
+    this.bottom = [this.prepareOverlay(card?.mediaBottomStart, true), this.prepareOverlay(card?.mediaBottomEnd, true)];
+    this.metaRows = this.visibleMetaRows();
+    this.lines = this.descriptionLines();
+    this.menuVisible = card?.hasMenuOptions === true || !!card?.menuActions?.length;
+    this.guideItems = card?.menuActions?.join('\n') ?? '';
+    this.chips = (card?.footerChips ?? []).map((chip, index) => {
+      const icon = this.footerChipIcon(chip);
+      const interactive = this.isFooterChipInteractive(chip);
+      return {
+        ...chip, icon, interactive,
+        key: `${chip.label}:${chip.toneClass ?? ''}:${chip.actionId ?? ''}:${icon}:${index}`,
+        classes: this.footerChipClassList(chip, interactive)
+      };
+    });
+    this.footerActions = this.chips.some(chip => chip.interactive);
   }
-  private static readonly MOBILE_BREAKPOINT_PX = 760;
-  private static activeSharedMenuInstance: InfoCardComponent | null = null;
-  private static activeDocumentMenuInstance: InfoCardComponent | null = null;
-  private static documentPointerDownListener: ((event: PointerEvent) => void) | null = null;
-  private static documentPointerDownTarget: Document | null = null;
-  private readonly hostRef = inject(ElementRef<HTMLElement>);
-  private readonly cdr = inject(ChangeDetectorRef);
-  protected readonly availableActions = CARD_MENU_ACTIONS;
-
   @Input() card: InfoCardData | null = null;
   @Input() headingLevel: 1 | 2 | 3 | 4 | 5 | 6 = 4;
-  @Input() useSharedMenu = false;
-  @Input() useSharedMenuTrigger = false;
   @Input() sharedMenuContext: Record<string, unknown> | null = null;
   @Input() sharedMenuGuideField: string | null = 'card-actions';
 
@@ -95,45 +117,11 @@ export class InfoCardComponent implements OnDestroy, OnChanges {
   @Output() readonly menuAction = new EventEmitter<CardMenuActionEvent<InfoCardData>>();
   @Output() readonly menuRequest = new EventEmitter<CardMenuRequestEvent<InfoCardData>>();
 
-  protected isMobileView = false;
-  protected menuOpen = false;
-  protected menuOpenUp = false;
-
-  protected get menuTriggerOpen(): boolean {
-    return this.menuOpen;
-  }
-
-  constructor() {
-    this.syncMobileViewFromViewport();
-  }
-
-  ngOnDestroy(): void {
-    if (InfoCardComponent.activeSharedMenuInstance === this) {
-      InfoCardComponent.activeSharedMenuInstance = null;
-    }
-    if (InfoCardComponent.activeDocumentMenuInstance === this) {
-      InfoCardComponent.clearDocumentMenuInstance(this);
-    }
-  }
-
-  @HostListener('window:resize')
-  protected onViewportResize(): void {
-    this.syncMobileViewFromViewport();
-  }
-
-  @HostListener('window:keydown.escape', ['$event'])
-  protected onEscapePressed(event: Event): void {
-    if (!this.menuOpen) {
-      return;
-    }
-    event.stopPropagation();
-    this.closeMenu();
-  }
-
   protected onCardActivated(event?: Event): void {
     if ((this.card?.imageUrls?.length ?? 0) > 1) {
       event?.stopPropagation();
       this.imageIndex = (this.imageIndex + 1) % this.card!.imageUrls!.length;
+      this.imageUrl = this.cardImageUrl();
     }
     if (!this.card?.clickable) {
       return;
@@ -146,31 +134,11 @@ export class InfoCardComponent implements OnDestroy, OnChanges {
   }
 
   protected cardImageUrl(): string | null {
-    if (this.isTitleMedia()) {
+    if (this.titleMedia) {
       return null;
     }
     const imageUrl = this.imageUrls.variantUrl(this.card?.imageUrls?.[this.imageIndex] ?? this.card?.imageUrl, 'medium');
     return imageUrl || null;
-  }
-
-  protected isTitleMedia(): boolean {
-    return this.card?.mediaMode === 'title';
-  }
-
-  protected mediaTitle(): string {
-    return `${this.card?.mediaTitle ?? this.card?.title ?? ''}`.trim();
-  }
-
-  protected mediaSubtitle(): string {
-    return `${this.card?.mediaSubtitle ?? ''}`.trim();
-  }
-
-  protected mediaIcon(): string {
-    return `${this.card?.mediaIcon ?? this.card?.leadingIcon?.icon ?? ''}`.trim();
-  }
-
-  protected mediaTone(): InfoCardMediaTone {
-    return this.card?.mediaTone ?? 'default';
   }
 
   protected onMediaStartActivated(event: Event): void {
@@ -219,124 +187,43 @@ export class InfoCardComponent implements OnDestroy, OnChanges {
     return true;
   }
 
-  protected onMenuTriggerPointerDown(event: Event): void {
-    event.stopPropagation();
-  }
-
-  protected toggleMenu(event: Event): void {
-    event.preventDefault();
-    event.stopPropagation();
-    if (!this.card || !this.hasMenuActions()) {
-      return;
-    }
-    const trigger = event.currentTarget as HTMLElement | null;
-    if (this.useSharedMenu) {
-      const wasOpen = this.menuOpen;
-      if (wasOpen) {
-        this.closeMenu();
-        if (InfoCardComponent.activeSharedMenuInstance === this) {
-          InfoCardComponent.activeSharedMenuInstance = null;
-        }
-      } else {
-        InfoCardComponent.activeSharedMenuInstance?.closeMenu();
-        InfoCardComponent.activeSharedMenuInstance = this;
-        this.menuOpenUp = this.shouldOpenMenuUp(trigger);
-        this.menuOpen = true;
-        this.cdr.markForCheck();
-      }
-      this.menuRequest.emit({
-        imageUrl: this.card.imageUrls?.[this.imageIndex] ?? this.card.imageUrl,
-        id: this.card.id,
-        card: this.card,
-        actions: this.card.menuActions ?? [],
-        title: this.sharedMenuTitle(),
-        triggerRect: this.resolveMenuTriggerRect(trigger),
-        openUp: this.shouldOpenMenuUp(trigger),
-        closeTrigger: () => this.closeMenu()
-      });
-      return;
-    }
-    if (this.menuOpen) {
-      this.closeMenu();
-      return;
-    }
-    InfoCardComponent.activeDocumentMenuInstance?.closeMenu();
-    InfoCardComponent.setDocumentMenuInstance(this);
-    this.menuOpenUp = this.shouldOpenMenuUp(trigger);
-    this.menuOpen = true;
-    this.cdr.markForCheck();
-  }
-
-  protected closeMenu(event?: Event): void {
-    event?.stopPropagation();
-    if (!this.menuOpen && !this.menuOpenUp) {
-      return;
-    }
-    this.menuOpen = false;
-    this.menuOpenUp = false;
-    if (InfoCardComponent.activeSharedMenuInstance === this) {
-      InfoCardComponent.activeSharedMenuInstance = null;
-    }
-    if (InfoCardComponent.activeDocumentMenuInstance === this) {
-      InfoCardComponent.clearDocumentMenuInstance(this);
-    }
-    this.cdr.markForCheck();
-  }
-
-  protected onMenuActionSelected(
-    action: CardMenuActionId,
-    config: CardMenuActionConfig,
-    event: Event
-  ): void {
-    if (!this.card) {
-      return;
-    }
-    const resolvedAction: CardMenuAction = {
-      id: action,
-      ...config
-    };
-    event.preventDefault();
-    event.stopPropagation();
-    this.menuAction.emit({
-      id: this.card.id,
-      actionId: resolvedAction.id,
-      action: resolvedAction,
-      card: this.card
+  protected requestMenu(triggerElement: HTMLElement): void {
+    const card = this.card;
+    if (!card) return;
+    this.menuRequest.emit({
+      id: card.id,
+      card,
+      imageUrl: card.imageUrls?.[this.imageIndex] ?? card.imageUrl,
+      title: card.menuTitle === null ? null : (card.menuTitle ?? card.title ?? '').trim() || null,
+      actions: card.menuActions ?? [],
+      items: buildCardMenuItems(card, this.sharedMenuContext, 'action', 'blue'),
+      triggerElement
     });
-    this.closeMenu();
   }
 
   protected isOverlayInteractive(action: InfoCardOverlayAction | null | undefined): boolean {
     return !!action && action.interactive !== false && !action.disabled;
   }
 
-  protected overlayVariant(action: InfoCardOverlayAction | null | undefined): InfoCardOverlayVariant {
-    return action?.variant ?? 'badge';
-  }
-
-  protected overlayLayout(action: InfoCardOverlayAction | null | undefined): InfoCardOverlayLayout {
-    return action?.layout ?? 'default';
-  }
-
-  protected overlayShape(action: InfoCardOverlayAction | null | undefined): InfoCardOverlayShape {
-    return action?.shape ?? 'default';
-  }
-
-  protected overlayTone(action: InfoCardOverlayAction | null | undefined): InfoCardOverlayTone {
-    return action?.tone ?? 'default';
-  }
-
-  protected overlayClassList(action: InfoCardOverlayAction): string[] {
+  private prepareOverlay(action?: InfoCardOverlayAction | null, bottom = false) {
+    if (!action) return null;
     const prefix = 'ui-info-card__overlay-action--';
-    const classes = [prefix + this.overlayVariant(action), prefix + 'tone-' + this.overlayTone(action)];
-    if (this.overlayShape(action) === 'circle') classes.push(prefix + 'shape-circle');
-    const layout = this.overlayLayout(action);
+    const variant = action.variant ?? 'badge';
+    const tone = action.tone ?? 'default';
+    const layout = action.layout ?? 'default';
+    const classes = [prefix + variant];
+    if (!bottom || BOTTOM_TONES.has(tone)) classes.push(prefix + 'tone-' + tone);
+    if (action.shape === 'circle') classes.push(prefix + 'shape-circle');
     if (layout !== 'default') classes.push(prefix + 'layout-' + layout);
-    return classes;
-  }
-
-  protected overlayLeadingAccessory(action: InfoCardOverlayAction | null | undefined): InfoCardOverlayAccessory | null {
-    return action?.leadingAccessory ?? null;
+    return {
+      ...action, variant, classes, layout,
+      interactive: !bottom && this.isOverlayInteractive(action),
+      icon: this.overlayIcon(action),
+      label: this.overlayLabel(action),
+      imageUrl: layout === 'default' && action.imageUrl ? this.imageUrls.variantUrl(action.imageUrl, 'small') : '',
+      accessoryClasses: action.leadingAccessory
+        ? this.overlayAccessoryClassList(action.leadingAccessory, layout === 'avatar-metric' ? layout : 'badge') : []
+    };
   }
 
   protected overlayLabel(action: InfoCardOverlayAction | null | undefined): string {
@@ -349,10 +236,6 @@ export class InfoCardComponent implements OnDestroy, OnChanges {
     return action.label ?? '';
   }
 
-  protected overlayDetailLabel(action: InfoCardOverlayAction | null | undefined): string {
-    return action?.detailLabel ?? '';
-  }
-
   protected overlayIcon(action: InfoCardOverlayAction | null | undefined): string | null {
     if (!action) {
       return null;
@@ -361,18 +244,6 @@ export class InfoCardComponent implements OnDestroy, OnChanges {
       return action.selectedIcon;
     }
     return action.icon ?? null;
-  }
-
-  protected overlayImageUrl(action: InfoCardOverlayAction | null | undefined): string {
-    return this.imageUrls.variantUrl(action?.imageUrl, 'small');
-  }
-
-  protected overlayDetailIcon(action: InfoCardOverlayAction | null | undefined): string | null {
-    return action?.detailIcon ?? null;
-  }
-
-  protected overlayProgressRing(action: InfoCardOverlayAction | null | undefined): boolean {
-    return action?.progressRing === true;
   }
 
   private resolveOverlayMenuAction(action: InfoCardOverlayAction | null | undefined): CardMenuAction | null {
@@ -409,67 +280,12 @@ export class InfoCardComponent implements OnDestroy, OnChanges {
     return Number.isFinite(value) && value > 0 ? value : 2;
   }
 
-  protected descriptionMaxHeight(): string {
-    return `${this.descriptionLines() * 1.4}em`;
-  }
-
-  protected detailStyle(): InfoCardDetailStyle {
-    return this.card?.detailStyle ?? 'default';
-  }
-
-  protected hasMenuActions(): boolean {
-    if ((this.useSharedMenu || this.useSharedMenuTrigger) && this.card?.hasMenuOptions === true) {
-      return true;
-    }
-    return (this.card?.menuActions?.length ?? 0) > 0;
-  }
-
-  protected resolvedMenuTitle(): string {
-    if (this.card?.menuTitle === null) {
-      return '';
-    }
-    return `${this.card?.menuTitle ?? this.card?.title ?? ''}`.trim();
-  }
-
-  protected sharedMenuTitle(): string | null {
-    return this.resolvedMenuTitle() || null;
-  }
-
-  protected sharedMenuId(): string {
-    return `info-card-actions-${this.card?.id ?? 'unknown'}`;
-  }
-
-  protected sharedMenuTrigger(): AppMenuTrigger {
-    const menuBadgeCount = Math.max(0, Math.trunc(Number(this.card?.menuBadgeCount) || 0));
-    return {
-      icon: 'more_vert',
-      closeIcon: 'close',
-      hideLabel: true,
-      layout: 'icon',
-      palette: 'default',
-      counter: menuBadgeCount > 0 ? { value: menuBadgeCount, max: 99 } : null,
-      ariaLabel: 'menu.open.aria'
-    };
-  }
-
-  protected sharedMenuItems(): readonly AppMenuItem<string, Record<string, unknown>>[] {
-    return buildCardMenuItems(this.card, this.sharedMenuContext, 'action', 'blue');
-  }
-
-  protected hasFooterChips(): boolean {
-    return (this.card?.footerChips?.length ?? 0) > 0;
-  }
-
   protected isFooterChipInteractive(chip: InfoCardFooterChip): boolean {
     const actionId = chip.actionId;
     return !!actionId && !!CARD_MENU_ACTIONS[actionId];
   }
 
-  protected hasFooterActions(): boolean {
-    return (this.card?.footerChips ?? []).some(chip => this.isFooterChipInteractive(chip));
-  }
-
-  protected footerChipClassList(chip: InfoCardFooterChip): string[] {
+  private footerChipClassList(chip: InfoCardFooterChip, interactive: boolean): string[] {
     const classes = ['values-selected-chip'];
     const toneClass = `${chip.toneClass ?? ''}`.trim();
     if (toneClass) {
@@ -477,7 +293,7 @@ export class InfoCardComponent implements OnDestroy, OnChanges {
     }
     const actionId = chip.actionId;
     const actionTone = actionId ? CARD_MENU_ACTIONS[actionId]?.tone ?? 'default' : '';
-    if (this.isFooterChipInteractive(chip)) {
+    if (interactive) {
       classes.push('ui-info-card__footer-chip--button');
       classes.push(`ui-info-card__footer-chip--action-${actionTone}`);
     }
@@ -516,17 +332,6 @@ export class InfoCardComponent implements OnDestroy, OnChanges {
     });
   }
 
-  protected trackByActionId(index: number, action: CardMenuActionId): string | number {
-    // Keep menu buttons stable while the menu is open; recreating them can
-    // interact badly with the document-level pointerdown closer.
-    return action || index;
-  }
-
-  protected trackByFooterChip(index: number, chip: InfoCardFooterChip): string | number {
-    return `${chip.label}:${chip.toneClass ?? ''}:${chip.actionId ?? ''}:${this.footerChipIcon(chip)}:${index}`;
-  }
-
-
   protected overlayAccessoryClassList(accessory: InfoCardOverlayAccessory, layout: 'avatar-metric' | 'badge'): string[] {
     const classes = [`ui-info-card__overlay-leading-accessory--${layout}`];
     const tone = accessory.tone;
@@ -552,9 +357,6 @@ export class InfoCardComponent implements OnDestroy, OnChanges {
     if (this.card?.clickable) {
       classes.push('ui-info-card--clickable');
     }
-    if (this.menuOpen) {
-      classes.push('ui-info-card--menu-open');
-    }
     return classes;
   }
 
@@ -562,96 +364,4 @@ export class InfoCardComponent implements OnDestroy, OnChanges {
     const hue = Math.trunc(Number(this.card?.accentHue));
     return Number.isFinite(hue) ? `${clampNumber(hue, 0, 360)}` : null;
   }
-
-  private syncMobileViewFromViewport(): void {
-    if (typeof window === 'undefined') {
-      this.isMobileView = false;
-      return;
-    }
-    const next = window.matchMedia(`(max-width: ${InfoCardComponent.MOBILE_BREAKPOINT_PX}px)`).matches;
-    if (next === this.isMobileView) {
-      return;
-    }
-    this.isMobileView = next;
-    this.cdr.markForCheck();
-  }
-
-  private shouldOpenMenuUp(trigger: HTMLElement | null): boolean {
-    if (this.isMobileView || typeof window === 'undefined' || !trigger) {
-      return false;
-    }
-    const rect = trigger.getBoundingClientRect();
-    const viewportHeight = window.innerHeight || document.documentElement.clientHeight;
-    const estimatedMenuHeight = 248;
-    const spaceBelow = viewportHeight - rect.bottom;
-    const spaceAbove = rect.top;
-    return spaceBelow < estimatedMenuHeight && spaceAbove > spaceBelow;
-  }
-
-  private resolveMenuTriggerRect(trigger: HTMLElement | null): CardMenuTriggerRect | null {
-    if (typeof window === 'undefined' || !trigger) {
-      return null;
-    }
-    const rect = trigger.getBoundingClientRect();
-    return {
-      left: rect.left,
-      top: rect.top,
-      right: rect.right,
-      bottom: rect.bottom,
-      width: rect.width,
-      height: rect.height
-    };
-  }
-
-  private static setDocumentMenuInstance(instance: InfoCardComponent): void {
-    InfoCardComponent.activeDocumentMenuInstance = instance;
-    InfoCardComponent.ensureDocumentPointerDownListener(instance.hostRef.nativeElement.ownerDocument);
-  }
-
-  private static clearDocumentMenuInstance(instance: InfoCardComponent): void {
-    if (InfoCardComponent.activeDocumentMenuInstance !== instance) {
-      return;
-    }
-    InfoCardComponent.activeDocumentMenuInstance = null;
-    InfoCardComponent.releaseDocumentPointerDownListener();
-  }
-
-  private static ensureDocumentPointerDownListener(documentRef: Document): void {
-    if (
-      InfoCardComponent.documentPointerDownListener
-      && InfoCardComponent.documentPointerDownTarget === documentRef
-    ) {
-      return;
-    }
-    InfoCardComponent.releaseDocumentPointerDownListener();
-    const listener = (event: PointerEvent) => InfoCardComponent.onDocumentPointerDown(event);
-    documentRef.addEventListener('pointerdown', listener);
-    InfoCardComponent.documentPointerDownListener = listener;
-    InfoCardComponent.documentPointerDownTarget = documentRef;
-  }
-
-  private static releaseDocumentPointerDownListener(): void {
-    if (!InfoCardComponent.documentPointerDownListener || !InfoCardComponent.documentPointerDownTarget) {
-      return;
-    }
-    InfoCardComponent.documentPointerDownTarget.removeEventListener(
-      'pointerdown',
-      InfoCardComponent.documentPointerDownListener
-    );
-    InfoCardComponent.documentPointerDownListener = null;
-    InfoCardComponent.documentPointerDownTarget = null;
-  }
-
-  private static onDocumentPointerDown(event: PointerEvent): void {
-    const instance = InfoCardComponent.activeDocumentMenuInstance;
-    if (!instance?.menuOpen) {
-      return;
-    }
-    const target = event.target;
-    if (target instanceof Node && instance.hostRef.nativeElement.contains(target)) {
-      return;
-    }
-    instance.closeMenu();
-  }
-
 }

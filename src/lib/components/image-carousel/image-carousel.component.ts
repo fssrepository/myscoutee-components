@@ -1,13 +1,21 @@
-import { ImageDetails } from '@fssrepository/myscoutee-components/core';
-import { ImageDetailsConfig } from '@fssrepository/myscoutee-components/core';
-import { ImageDetailsMap } from '@fssrepository/myscoutee-components/core';
-import { IMAGE_CAPTION_MAX_LENGTH } from '@fssrepository/myscoutee-components/core';
-import { UI_IMAGE_DETAILS } from '@fssrepository/myscoutee-components/core';
-import { UI_IMAGE_UPLOAD } from '@fssrepository/myscoutee-components/core';
-import { UI_IMAGE_URLS } from '@fssrepository/myscoutee-components/core';
-import { AppMenuComponent, type AppMenuItem } from '@fssrepository/myscoutee-components/core';
-import { PopupComponent, PopupModel } from '@fssrepository/myscoutee-components/core';
-import { LocationInputComponent } from '@fssrepository/myscoutee-components/core';
+import { isMobileViewport } from '@fssrepository/myscoutee-components/foundation';
+import {
+  AppMenuComponent,
+  IMAGE_CAPTION_MAX_LENGTH,
+  IndicatorComponent,
+  LazyBgImageDirective,
+  LocationInputComponent,
+  PopupComponent,
+  UI_IMAGE_DETAILS,
+  UI_IMAGE_UPLOAD,
+  UI_IMAGE_URLS,
+  type AppMenuItem,
+  type ImageCarouselPresentation,
+  type ImageDetails,
+  type ImageDetailsConfig,
+  type ImageDetailsMap,
+  type PopupModel
+} from '@fssrepository/myscoutee-components/core';
 import { CommonModule } from '@angular/common';
 import {
   ChangeDetectorRef,
@@ -19,6 +27,7 @@ import {
   HostListener,
   inject,
   Input,
+  OnInit,
   OnChanges,
   OnDestroy,
   Output,
@@ -29,8 +38,6 @@ import {
 import { ControlValueAccessor, FormsModule, NG_VALUE_ACCESSOR } from '@angular/forms';
 import { MatIconModule } from '@angular/material/icon';
 
-import { LazyBgImageDirective } from '@fssrepository/myscoutee-components/core';
-import { IndicatorComponent } from '@fssrepository/myscoutee-components/core';
 import { I18nPipe } from '@fssrepository/myscoutee-components/foundation';
 
 export type ImageCarouselMediaFit = 'default' | 'cover' | 'contain';
@@ -52,7 +59,7 @@ export type ImageCarouselSlotImageVariant = 'small' | 'medium' | 'large';
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './image-carousel.component.scss'
 })
-export class ImageCarouselComponent implements ControlValueAccessor, OnChanges, OnDestroy {
+export class ImageCarouselComponent implements ControlValueAccessor, OnInit, OnChanges, OnDestroy {
   @ViewChild('carouselViewport')
   private carouselViewportRef?: ElementRef<HTMLDivElement>;
 
@@ -64,11 +71,8 @@ export class ImageCarouselComponent implements ControlValueAccessor, OnChanges, 
   @Input() slotCount = 8;
   @Input() disabled = false;
   @Input() readOnly = false;
-  @Input() slideshow = false;
+  @Input() presentation: ImageCarouselPresentation = 'slots';
   @Input() highlightFirst = false;
-  @Input() expandable = false;
-  @Input() galleryImageCount: number | null = null;
-  @Input() galleryCapacity: number | null = null;
   @Input() detailsEditable = false;
   @Input() imageDetails: ImageDetailsMap = {};
   @Input() detailsConfig: ImageDetailsConfig = {};
@@ -77,26 +81,46 @@ export class ImageCarouselComponent implements ControlValueAccessor, OnChanges, 
   protected readonly captionMaxLength = IMAGE_CAPTION_MAX_LENGTH;
   protected detailsDraft: (ImageDetails & { url: string }) | null = null;
 
+  protected detailsPopup: PopupModel | null = null;
+  protected draftField: ReturnType<typeof this.detailsAdapter.field> = null;
+  protected showLocation = false;
+
+  private updateDetailsView(): void {
+    this.detailsPopup = this.detailsDraft ? this.detailsPopupModel() : null;
+    this.draftField = this.detailsField();
+    this.showLocation = !!this.detailsDraft && this.detailsAdapter.showLocation(this.detailsConfig, this.readOnly);
+  }
+
+  protected updateLocation(location: string): void {
+    if (!this.detailsDraft || this.isDisabled()) return;
+    this.detailsDraft.location = location;
+    this.updateDetailsView();
+  }
+
   protected openDetails(url: string, event: Event): void {
     event.stopPropagation();
-    if (this.disabled || this.controlDisabled || (this.readOnly ? !this.previewMode : !this.detailsEditable)) return;
+    if (this.disabled || this.controlDisabled || this.isSlideshow || (this.readOnly ? !this.isEditor : !this.detailsEditable)) return;
     this.detailsDraft = { ...this.imageDetails[url], url, location: this.imageDetails[url]?.location ?? '', caption: this.imageDetails[url]?.caption ?? '' };
+    this.updateDetailsView();
   }
 
   protected detailsPopupModel(): PopupModel {
+    const valid = this.readOnly || this.detailsAdapter.valid(this.detailsDraft ?? undefined, this.detailsConfig);
     return {
       title: 'image.details.title', size: 'small', mobilePresentation: 'compact',
       backdropTone: 'dim',
-      onClose: () => this.detailsDraft = null,
-      headerActions: this.readOnly ? [] : [{ id: 'save', guideFieldId: 'image-details-save', icon: 'check', ariaLabel: 'save', palette: !this.detailsAdapter.valid(this.detailsDraft ?? undefined, this.detailsConfig) ? 'danger' : 'success',
+      onClose: () => { this.detailsDraft = null; this.updateDetailsView(); },
+      headerActions: this.readOnly ? [] : [{ id: 'save', guideFieldId: 'image-details-save', icon: 'check', ariaLabel: 'save', palette: !valid ? 'danger' : 'success',
         disabled: this.isDisabled() || (this.detailsDraft?.location.length ?? 0) > 240
-          || (!this.detailsAdapter.valid(this.detailsDraft ?? undefined, this.detailsConfig)) }],
+          || !valid }],
       onAction: () => this.saveDetails()
     };
   }
 
   protected updateCaption(value: string): void {
-    if (this.detailsDraft && !this.isDisabled()) this.detailsDraft.caption = value.replace(/\s+/g, ' ').slice(0, this.captionMaxLength);
+    if (!this.detailsDraft || this.isDisabled()) return;
+    this.detailsDraft.caption = value.replace(/\s+/g, ' ').slice(0, this.captionMaxLength);
+    this.updateDetailsView();
   }
 
   protected saveDetails(): void {
@@ -106,6 +130,7 @@ export class ImageCarouselComponent implements ControlValueAccessor, OnChanges, 
     const { url, ...details } = draft;
     this.imageDetailsChange.emit(this.detailsAdapter.normalize({ ...this.imageDetails, [url]: details }, this.localImageUrls));
     this.detailsDraft = null;
+    this.updateDetailsView();
   }
 
   protected imageDetailsInvalid(url: string | null | undefined): boolean {
@@ -118,11 +143,12 @@ export class ImageCarouselComponent implements ControlValueAccessor, OnChanges, 
 
   protected async selectDetailsField(): Promise<void> {
     const draft = this.detailsDraft;
-    const field = this.detailsField();
+    const field = this.draftField;
     if (!draft || !field?.select || this.isDisabled()) return;
     const details = await field.select();
     if (details && this.detailsDraft === draft && !this.isDisabled()) {
       this.detailsDraft = { ...details, url: draft.url };
+      this.updateDetailsView();
       this.changeDetectorRef.markForCheck();
     }
   }
@@ -132,9 +158,6 @@ export class ImageCarouselComponent implements ControlValueAccessor, OnChanges, 
   }
 
   @Output() readonly expand = new EventEmitter<void>();
-  @Input() compact = false;
-  @Input() autoSize = false;
-  @Input() previewMode = false;
   @Input() slotImageVariant: ImageCarouselSlotImageVariant = 'small';
   @Input() mediaFit: ImageCarouselMediaFit = 'default';
   @Input() imagePosition: ImageCarouselImagePosition = 'default';
@@ -145,7 +168,7 @@ export class ImageCarouselComponent implements ControlValueAccessor, OnChanges, 
 
   protected carouselIndex = 0;
   protected uploadingSlotIndex: number | null = null;
-  private localImageUrls: string[] = [];
+  protected localImageUrls: string[] = [];
   private destroyed = false;
   private controlDisabled = false;
   private onValueChange: (imageUrls: string[]) => void = () => {};
@@ -158,18 +181,13 @@ export class ImageCarouselComponent implements ControlValueAccessor, OnChanges, 
   protected readonly hostClass = true;
 
   @HostBinding('class.image-carousel-host--compact')
-  protected get compactClass(): boolean {
-    return this.compact;
-  }
-
-  @HostBinding('class.image-carousel-host--auto-size')
-  protected get autoSizeClass(): boolean {
-    return this.autoSize;
+  protected get isCompact(): boolean {
+    return this.presentation === 'compact' || this.presentation === 'cover';
   }
 
   @HostBinding('class.image-carousel-host--preview')
-  protected get previewClass(): boolean {
-    return this.previewMode;
+  protected get isEditor(): boolean {
+    return this.presentation === 'editor';
   }
 
   @HostBinding('class.image-carousel-host--single-slot')
@@ -198,25 +216,63 @@ export class ImageCarouselComponent implements ControlValueAccessor, OnChanges, 
   }
 
   @HostBinding('class.image-carousel-host--slideshow')
-  protected get slideshowClass(): boolean { return this.slideshow; }
+  protected get isSlideshow(): boolean { return this.presentation === 'slideshow'; }
+
+  protected slotPages: number[][] = [];
+  protected slots: Array<{
+    url: string | null;
+    image: string | null;
+    invalid: boolean;
+    locationUrl: string | null;
+  }> = [];
+  protected perPage = 1;
+  protected selectedSlot: number | null = null;
+  protected previewUrl: string | null = null;
+  protected previewUploading = false;
+  protected transform: string | null = null;
+  protected locked = false;
+  private slotUrls: (string | null)[] = [];
+
+  ngOnInit(): void {
+    if (!this.slotUrls.length) this.prepareSlots();
+  }
+
+  private prepareSlots(): void {
+    this.locked = this.isDisabled();
+    this.slotUrls = this.imageSlots();
+    this.slots = this.slotUrls.map(url => ({
+      url,
+      image: this.slotImageUrl(url),
+      invalid: this.imageDetailsInvalid(url),
+      locationUrl: url && this.isSlideshow && this.imageDetails[url]?.location ? this.locationUrl(url) : null
+    }));
+    this.preparePages();
+  }
+
+  private preparePages(): void {
+    this.perPage = this.slotsPerPage();
+    this.slotPages = this.pages();
+    this.prepareSelection();
+  }
+
+  private prepareSelection(): void {
+    this.selectedSlot = this.normalizedSelectedSlotIndex();
+    this.previewUrl = this.isEditor ? this.selectedPreviewUrl(this.slotUrls) : null;
+    this.previewUploading = this.uploadingSlotIndex !== null && this.uploadingSlotIndex === this.previewSlotIndex(this.slotUrls);
+    this.transform = this.carouselTransform();
+  }
 
   ngOnDestroy(): void { this.destroyed = true; this.clearScrollLock(); }
 
-  protected galleryCount(): number {
-    return this.galleryImageCount ?? this.localImageUrls.length;
-  }
-
-  protected expandGallery(): void {
-    this.expand.emit();
-  }
-
   ngOnChanges(changes: SimpleChanges): void {
     if (this.isDisabled()) this.detailsDraft = null;
-    if (changes['slotCount'] || changes['slideshow'] || changes['readOnly']) {
+    this.updateDetailsView();
+    if (changes['slotCount'] || changes['presentation'] || changes['readOnly']) {
       this.carouselIndex = this.clampPageIndex(this.carouselIndex);
       this.scheduleViewportSync('auto');
     }
     this.internalSelectedSlotIndex = this.clampSlotIndex(this.internalSelectedSlotIndex);
+    this.prepareSlots();
     this.emitVisibleSlotSelection();
   }
 
@@ -225,6 +281,7 @@ export class ImageCarouselComponent implements ControlValueAccessor, OnChanges, 
     this.carouselIndex = this.clampPageIndex(this.carouselIndex);
     this.scheduleViewportSync('auto');
     this.internalSelectedSlotIndex = this.clampSlotIndex(this.internalSelectedSlotIndex);
+    this.prepareSlots();
     this.emitVisibleSlotSelection();
     this.refreshView();
   }
@@ -239,12 +296,15 @@ export class ImageCarouselComponent implements ControlValueAccessor, OnChanges, 
 
   setDisabledState(isDisabled: boolean): void {
     this.controlDisabled = isDisabled;
+    this.locked = this.isDisabled();
+    this.updateDetailsView();
     this.refreshView();
   }
 
   @HostListener('window:resize')
   protected onResize(): void {
     this.carouselIndex = this.clampPageIndex(this.carouselIndex);
+    this.preparePages();
     this.scheduleViewportSync('auto');
     this.emitVisibleSlotSelection();
   }
@@ -289,6 +349,7 @@ export class ImageCarouselComponent implements ControlValueAccessor, OnChanges, 
     event?.stopPropagation();
     if (this.uploadingSlotIndex !== null) return;
     this.carouselIndex = this.clampPageIndex(index);
+    this.prepareSelection();
     this.scheduleViewportSync('smooth');
     this.emitVisibleSlotSelection();
   }
@@ -310,11 +371,8 @@ export class ImageCarouselComponent implements ControlValueAccessor, OnChanges, 
       return;
     }
     this.carouselIndex = nextPageIndex;
+    this.prepareSelection();
     this.emitVisibleSlotSelection();
-  }
-
-  protected isUploading(slotIndex: number): boolean {
-    return this.uploadingSlotIndex === this.clampSlotIndex(slotIndex);
   }
 
   protected isSelected(slotIndex: number): boolean {
@@ -323,7 +381,7 @@ export class ImageCarouselComponent implements ControlValueAccessor, OnChanges, 
 
   protected selectReadOnlySlot(slotIndex: number, event: Event): void {
     event.stopPropagation();
-    if (this.readOnly && this.previewMode) this.emitSlotSelection(slotIndex);
+    if (this.readOnly && this.isEditor) this.emitSlotSelection(slotIndex);
   }
 
   protected selectedPreviewUrl(slots: readonly (string | null)[]): string | null {
@@ -335,10 +393,6 @@ export class ImageCarouselComponent implements ControlValueAccessor, OnChanges, 
     return this.imageUrls.variantUrl(imageUrl, this.slotImageVariant) || null;
   }
 
-  protected isSelectedPreviewUploading(slots: readonly (string | null)[]): boolean {
-    return this.uploadingSlotIndex !== null && this.uploadingSlotIndex === this.previewSlotIndex(slots);
-  }
-
   protected openSlot(input: HTMLInputElement, slotIndex: number, imageUrl: string | null, event?: Event): void {
     event?.stopPropagation();
     this.onTouched();
@@ -346,7 +400,7 @@ export class ImageCarouselComponent implements ControlValueAccessor, OnChanges, 
       return;
     }
     const normalizedSlotIndex = this.clampSlotIndex(slotIndex);
-    if (this.previewMode) {
+    if (this.isEditor) {
       const shouldOnlySelect = Boolean(imageUrl) && !this.isSelected(normalizedSlotIndex);
       this.emitSlotSelection(normalizedSlotIndex);
       if (shouldOnlySelect) {
@@ -368,15 +422,18 @@ export class ImageCarouselComponent implements ControlValueAccessor, OnChanges, 
     this.carouselIndex = this.pageForSlot(normalizedSlotIndex);
     this.scheduleViewportSync('auto');
     this.uploadingSlotIndex = normalizedSlotIndex;
+    this.prepareSelection();
     this.uploadingChange.emit(true);
     this.refreshView();
     try {
+      const { uploadOwnerId, uploadEntityId } = this;
       const result = await this.media.uploadImage(
-        this.uploadOwnerIdForRequest(),
-        `${this.uploadEntityId ?? ''}`.trim(),
+        (uploadOwnerId ?? '').trim(),
+        (uploadEntityId ?? '').trim(),
         file
       );
-      if (this.destroyed || this.isDisabled() || !result.uploaded || !result.imageUrl) {
+      if (this.destroyed || this.isDisabled() || !result.uploaded || !result.imageUrl
+        || uploadOwnerId !== this.uploadOwnerId || uploadEntityId !== this.uploadEntityId) {
         return;
       }
       const slots = this.imageSlots();
@@ -389,6 +446,7 @@ export class ImageCarouselComponent implements ControlValueAccessor, OnChanges, 
       this.focusImageUrl(result.imageUrl, normalizedSlotIndex);
     } finally {
       this.uploadingSlotIndex = null;
+      this.prepareSelection();
       this.uploadingChange.emit(false);
       if (input) {
         input.value = '';
@@ -415,20 +473,17 @@ export class ImageCarouselComponent implements ControlValueAccessor, OnChanges, 
   }
 
   protected isDisabled(): boolean {
-    return this.readOnly || this.disabled || this.controlDisabled;
+    return this.readOnly || this.isSlideshow || this.disabled || this.controlDisabled;
   }
 
-  private normalizedImageUrls(imageUrls: readonly string[] | null | undefined): string[] {
+  private normalizedImageUrls(imageUrls: readonly (string | null)[] | null | undefined): string[] {
     return Array.from(new Set((imageUrls ?? []).map(url => `${url ?? ''}`.trim()).filter(Boolean)));
   }
 
-  private uploadOwnerIdForRequest(): string {
-    const ownerId = `${this.uploadOwnerId ?? ''}`.trim();
-    return ownerId;
-  }
-
   private updateUrls(slots: readonly (string | null)[]): void {
-    this.localImageUrls = this.urlsFromSlots(slots);
+    const images = this.presentation === 'cover' ? [...slots, ...this.localImageUrls.slice(1)] : slots;
+    this.localImageUrls = this.normalizedImageUrls(images);
+    this.prepareSlots();
     this.onValueChange([...this.localImageUrls]);
     this.refreshView();
   }
@@ -442,10 +497,6 @@ export class ImageCarouselComponent implements ControlValueAccessor, OnChanges, 
     this.internalSelectedSlotIndex = targetSlotIndex;
     this.carouselIndex = this.pageForSlot(targetSlotIndex);
     this.scheduleViewportSync('auto');
-  }
-
-  private urlsFromSlots(slots: readonly (string | null)[]): string[] {
-    return Array.from(new Set(slots.map(slot => `${slot ?? ''}`.trim()).filter(Boolean)));
   }
 
   private async copyToClipboard(imageUrl: string): Promise<void> {
@@ -522,7 +573,8 @@ export class ImageCarouselComponent implements ControlValueAccessor, OnChanges, 
   }
 
   private normalizedSlotCount(): number {
-    if (this.slideshow || this.readOnly) return this.localImageUrls.length;
+    if (this.presentation === 'cover') return 1;
+    if (this.isSlideshow || this.readOnly) return this.localImageUrls.length;
     const parsed = Math.trunc(Number(this.slotCount));
     if (!Number.isFinite(parsed)) {
       return 1;
@@ -531,7 +583,7 @@ export class ImageCarouselComponent implements ControlValueAccessor, OnChanges, 
   }
 
   private normalizedSelectedSlotIndex(): number | null {
-    if (!this.previewMode) {
+    if (!this.isEditor) {
       return null;
     }
     const parsed = Math.trunc(Number(this.internalSelectedSlotIndex));
@@ -543,6 +595,7 @@ export class ImageCarouselComponent implements ControlValueAccessor, OnChanges, 
 
   private emitSlotSelection(slotIndex: number): void {
     this.internalSelectedSlotIndex = this.clampSlotIndex(slotIndex);
+    this.prepareSelection();
   }
 
   private previewSlotIndex(slots: readonly (string | null)[]): number {
@@ -555,10 +608,10 @@ export class ImageCarouselComponent implements ControlValueAccessor, OnChanges, 
   }
 
   private emitVisibleSlotSelection(): void {
-    if (!this.previewMode || this.slotsPerPage() !== 1) {
+    if (!this.isEditor || this.slotsPerPage() !== 1) {
       return;
     }
-    const visibleSlotIndex = this.pages()[this.carouselIndex]?.[0];
+    const visibleSlotIndex = this.slotPages[this.carouselIndex]?.[0];
     if (visibleSlotIndex === undefined) {
       return;
     }
@@ -588,18 +641,8 @@ export class ImageCarouselComponent implements ControlValueAccessor, OnChanges, 
   }
 
   protected slotsPerPage(): number {
-    if (this.slideshow || this.normalizedSlotCount() === 1) return 1;
-    const viewportWidth = this.readViewportWidth();
-    if (viewportWidth <= 520) {
-      return 1;
-    }
-    if (viewportWidth <= 760) {
-      return 2;
-    }
-    if (viewportWidth <= 980) {
-      return 3;
-    }
-    return 4;
+    if (this.isSlideshow || this.normalizedSlotCount() === 1) return 1;
+    return isMobileViewport() ? 1 : 4;
   }
 
   private pageForSlot(slotIndex: number): number {
@@ -616,11 +659,7 @@ export class ImageCarouselComponent implements ControlValueAccessor, OnChanges, 
   }
 
   private usesNativeSnap(): boolean {
-    return this.readViewportWidth() <= 760;
-  }
-
-  private readViewportWidth(): number {
-    return typeof window === 'undefined' ? 1180 : window.innerWidth;
+    return isMobileViewport();
   }
 
   private scheduleViewportSync(behavior: ScrollBehavior): void {
@@ -678,7 +717,11 @@ export class ImageCarouselComponent implements ControlValueAccessor, OnChanges, 
       if (finalPageIndex === null) {
         return;
       }
+      if (this.carouselIndex === finalPageIndex) return;
       this.carouselIndex = finalPageIndex;
+      this.prepareSelection();
+      this.emitVisibleSlotSelection();
+      this.changeDetectorRef.markForCheck();
     }, 96);
   }
 

@@ -1,3 +1,5 @@
+@use '../../../../../styles/viewport' as ui;
+
 :host {
   display: contents;
 }
@@ -203,7 +205,7 @@
 }
 
 
-@media (max-width: 760px) {
+@include ui.mobile {
   .explanation-popup__item--span-1,
   .explanation-popup__item--span-2,
   .explanation-popup__item--span-3 {

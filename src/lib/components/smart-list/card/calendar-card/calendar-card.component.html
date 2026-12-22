@@ -2,32 +2,33 @@
 <ng-content select="[calendar-card-header]"></ng-content>
 
 <div class="calendar-card__pages">
-  @if (isMonthMode()) {
-    @for (page of monthPages(); track trackByCalendarPageKey($index, page)) {
+  @let counterVariant = model?.variant === 'counter';
+  @if (model?.mode === 'month') {
+    @for (page of monthPages(); track page.key) {
       <section
         class="smart-list__page smart-list__page--month smart-list__calendar-page smart-list__calendar-page--month"
         [style.--month-week-count]="page.weeks.length"
         [class.smart-list__calendar-page--month-six-weeks]="page.weeks.length === 6"
-        [class.smart-list__calendar-page--month-counter]="isCounterCalendarVariant()"
+        [class.smart-list__calendar-page--month-counter]="counterVariant"
       >
         <div class="smart-list__calendar-weekdays">
           @for (dayLabel of calendarWeekdayLabels(); track dayLabel) {
             <span>{{ dayLabel }}</span>
           }
         </div>
-        <div class="smart-list__month-grid" [class.smart-list__month-grid--counter]="isCounterCalendarVariant()">
-          @for (week of page.weeks; track trackByCalendarMonthWeekKey($index, week)) {
+        <div class="smart-list__month-grid" [class.smart-list__month-grid--counter]="counterVariant">
+          @for (week of page.weeks; track week.key) {
             <div
               class="smart-list__month-week"
-              [class.smart-list__month-week--counter]="isCounterCalendarVariant()"
+              [class.smart-list__month-week--counter]="counterVariant"
               [style.min-height.px]="monthMinimumHeight()"
             >
-              @for (day of week.days; track trackByCalendarDayKey($index, day)) {
+              @for (day of week.days; track day.key) {
                 <div
                   class="smart-list__month-cell"
                   [class.smart-list__month-cell--outside]="!day.inCurrentMonth"
                   [class.smart-list__month-cell--today]="day.isToday"
-                  [class.smart-list__month-cell--counter]="isCounterCalendarVariant()"
+                  [class.smart-list__month-cell--counter]="counterVariant"
                 >
                   <div class="smart-list__month-day-num">{{ day.dayNumber }}</div>
                   @if (day.counter; as counter) {
@@ -49,7 +50,7 @@
               }
               @if (week.spans; as spans) {
                 <div class="smart-list__month-week-spans">
-                  @for (span of spans; track trackByCalendarSpanKey($index, span)) {
+                  @for (span of spans; track span.key) {
                     <button
                       type="button"
                       class="smart-list__calendar-badge smart-list__month-span-badge"
@@ -71,19 +72,19 @@
         </div>
       </section>
     }
-  } @else if (isWeekMode()) {
-    @for (page of weekPages(); track trackByCalendarPageKey($index, page)) {
+  } @else if (model?.mode === 'week') {
+    @for (page of weekPages(); track page.key) {
       <section class="smart-list__page smart-list__page--week smart-list__calendar-page smart-list__calendar-page--week">
-        <div class="smart-list__week-board" [style.--week-slot-count]="calendarWeekHours().length">
+        <div class="smart-list__week-board" [style.--week-slot-count]="hourLabels().length">
           <div class="smart-list__week-board-corner"></div>
-          @for (day of page.days; track trackByCalendarDayKey($index, day); let dayIndex = $index) {
+          @for (day of page.days; track day.key; let dayIndex = $index) {
             <div
               class="smart-list__week-board-day-head"
               [class.smart-list__week-board-day-head--today]="day.isToday"
             >
               <span>{{ calendarWeekdayLabels()[dayIndex] }}</span>
               <strong>{{ day.dayNumber }}</strong>
-              @if (isCounterCalendarVariant() && day.counter; as counter) {
+              @if (counterVariant && day.counter; as counter) {
                 <button
                   type="button"
                   class="smart-list__week-counter-head"
@@ -101,19 +102,19 @@
             </div>
           }
           <div class="smart-list__week-hours-col">
-            @for (hour of calendarWeekHours(); track hour) {
+            @for (label of hourLabels(); track label) {
               <div class="smart-list__week-hour-label">
-                {{ weekHourLabel(hour) }}
+                {{ label }}
               </div>
             }
           </div>
-          @for (day of page.days; track trackByCalendarDayKey($index, day)) {
+          @for (day of page.days; track day.key) {
             <div
               class="smart-list__week-day-col"
               [class.smart-list__week-day-col--today]="day.isToday"
-              [class.smart-list__week-day-col--counter]="isCounterCalendarVariant()"
+              [class.smart-list__week-day-col--counter]="counterVariant"
             >
-              @if (isCounterCalendarVariant() && calendarCounterGranularity() === 'hour') {
+              @if (counterVariant && hourCounters()) {
                 @for (slot of day.hours; track slot.hour) {
                   <div class="smart-list__week-hour-slot smart-list__week-counter-slot">
                     @if (slot.counter; as counter) {
@@ -133,7 +134,7 @@
                     }
                   </div>
                 }
-              } @else if (isCounterCalendarVariant()) {
+              } @else if (counterVariant) {
                 @for (slot of day.hours; track slot.hour) {
                   <div class="smart-list__week-hour-slot"></div>
                 }
@@ -164,7 +165,7 @@
                     }
                   </div>
                 }
-                @for (badge of day.badges; track trackByCalendarTimedBadge($index, badge)) {
+                @for (badge of day.badges; track $index + ':' + badge.topPct) {
                   <button
                     type="button"
                     class="smart-list__calendar-badge smart-list__week-timed-badge"
@@ -184,8 +185,8 @@
         </div>
       </section>
     }
-  } @else {
-    @for (page of timelinePages(); track trackByCalendarPageKey($index, page)) {
+  } @else if (timelineView(); as timeline) {
+    @for (page of timeline.pages; track page.key) {
       <section
         class="smart-list__page smart-list__page--timeline smart-list__timeline-page"
         [style.--timeline-step-count]="page.ticks.length"
@@ -197,41 +198,41 @@
           [style.--timeline-row-h]="page.rowHeightPx + 'px'"
         >
           <div class="smart-list__timeline-header">
-            @for (tick of page.ticks; track trackByTimelineTickKey($index, tick)) {
+            @for (tick of page.ticks; track tick.key) {
               <div class="smart-list__timeline-header-cell">
                 <span>{{ tick.label }}</span>
               </div>
             }
           </div>
           <div class="smart-list__timeline-grid">
-            @for (row of timelineRows(page); track row) {
+            @for (row of page.rows; track row) {
               <div class="smart-list__timeline-row">
-                @for (tick of page.ticks; track trackByTimelineTickKey($index, tick)) {
+                @for (tick of page.ticks; track tick.key) {
                   <div class="smart-list__timeline-cell"></div>
                 }
               </div>
             }
-            @for (span of page.spans; track trackByTimelineSpanKey($index, span)) {
+            @for (span of page.spans; track span.key) {
               <div
                 class="smart-list__timeline-span"
-                [class.motion-static]="!timelineItemInteractive()"
-                [class.smart-list__timeline-span--static]="!timelineItemInteractive()"
-                [attr.role]="timelineItemInteractive() ? 'button' : null"
-                [attr.tabindex]="timelineItemInteractive() ? 0 : null"
+                [class.motion-static]="!timeline.interactive"
+                [class.smart-list__timeline-span--static]="!timeline.interactive"
+                [attr.role]="timeline.interactive ? 'button' : null"
+                [attr.tabindex]="timeline.interactive ? 0 : null"
                 [ngClass]="span.toneClass"
-                [class.smart-list__timeline-span--template]="timelineItemTemplate() !== null"
+                [class.smart-list__timeline-span--template]="timeline.template !== null"
                 [class.smart-list__timeline-span--continues-before]="span.continuesBefore"
                 [class.smart-list__timeline-span--continues-after]="span.continuesAfter"
                 [style.left.%]="span.leftPct"
                 [style.width.%]="span.widthPct"
                 [style.top.px]="span.topPx"
                 [style.height.px]="span.heightPx"
-                [attr.aria-label]="timelineItemInteractive() ? span.ariaLabel : null"
+                [attr.aria-label]="timeline.interactive ? span.ariaLabel : null"
                 (click)="selectTimelineSpan(span, $event)"
                 (keydown)="onTimelineSpanKeydown(span, $event)"
               >
-                @if (timelineItemTemplate(); as templateRef) {
-                  @if (timelineItemContext(span, $index); as timelineContext) {
+                @if (timeline.template; as templateRef) {
+                  @if (span.context; as timelineContext) {
                     <ng-container
                       [ngTemplateOutlet]="templateRef"
                       [ngTemplateOutletContext]="timelineContext"

@@ -55,9 +55,12 @@ export function formFlowIsControlMissingRequired(control: FormFlowControlModel, 
     && !formFlowHasRequiredValue(formFlowControlValue(value, control), control);
 }
 
-function formFlowControlValue(value: unknown, control: FormFlowControlModel): unknown {
+export function formFlowControlValue(
+  value: unknown, control: Pick<FormFlowControlModel, 'bind' | 'valueFormat'>,
+  csvCache?: Map<string, readonly string[]>
+): unknown {
   const rawValue = formFlowReadPath(value, control.bind);
-  return control.valueFormat === 'csv' ? formFlowCsvStringArrayValue(rawValue) : rawValue;
+  return control.valueFormat === 'csv' ? formFlowCsvStringArrayValue(rawValue, csvCache) : rawValue;
 }
 
 function formFlowCompletionItems(model: FormFlowModel | null | undefined): FormFlowCompletionItemConfig[] {
@@ -103,9 +106,7 @@ function formFlowCompletionItemStats(
   item: FormFlowCompletionItemConfig,
   value: unknown
 ): { completed: number; total: number } {
-  const itemValue = item.valueFormat === 'csv'
-    ? formFlowCsvStringArrayValue(formFlowReadPath(value, item.bind))
-    : formFlowReadPath(value, item.bind);
+  const itemValue = formFlowControlValue(value, item);
   const metricValue = formFlowCompletionMetricValue(item, itemValue);
   const thresholds = (item.thresholds ?? [])
     .map(threshold => Number(threshold))
@@ -184,25 +185,23 @@ function formFlowNumberInRange(value: number, control?: FormFlowControlModel): b
   return (min === null || value >= min) && (max === null || value <= max);
 }
 
-function formFlowReadPath(source: unknown, path: FormFlowControlModel['bind']): unknown {
+export function formFlowReadPath(
+  source: unknown, path: FormFlowControlModel['bind']
+): unknown {
   const segments = formFlowNormalizePath(path);
   if (segments.length === 0) {
     return source;
   }
   let current = source;
   for (const segment of segments) {
-    if (current === null || current === undefined) {
+    if (Array.isArray(current)) {
+      if (typeof segment !== 'number') return undefined;
+      current = current[segment];
+    } else if (isRecord(current)) {
+      current = current[String(segment)];
+    } else {
       return undefined;
     }
-    if (Array.isArray(current) && typeof segment === 'number') {
-      current = current[segment];
-      continue;
-    }
-    if (isRecord(current)) {
-      current = current[String(segment)];
-      continue;
-    }
-    return undefined;
   }
   return current;
 }
@@ -222,14 +221,18 @@ export function formFlowNormalizePath(path: FormFlowControlModel['bind']): Array
     .map(segment => /^\d+$/.test(segment) ? Number(segment) : segment);
 }
 
-function formFlowCsvStringArrayValue(value: unknown): readonly string[] {
+export function formFlowCsvStringArrayValue(
+  value: unknown, cache?: Map<string, readonly string[]>
+): readonly string[] {
   if (Array.isArray(value)) {
     return value.map(item => `${item ?? ''}`.trim()).filter(Boolean);
   }
-  return `${value ?? ''}`
-    .split(',')
-    .map(item => item.trim())
-    .filter(Boolean);
+  const text = `${value ?? ''}`;
+  const cached = cache?.get(text);
+  if (cached) return cached;
+  const items = text.split(',').map(item => item.trim()).filter(Boolean);
+  cache?.set(text, items);
+  return items;
 }
 
 function formFlowCountValue(value: unknown): number {

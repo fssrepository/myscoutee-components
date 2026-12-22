@@ -1,3 +1,4 @@
+@use '../../../../../../styles/viewport' as ui;
 @use '../../../../../../styles/_badge-colors' as badgeColors;
 @use '../../../../../../styles/_info-card-surfaces' as surfaces;
 
@@ -29,7 +30,7 @@
   overflow-y: auto;
 }
 
-@media (max-width: 760px) {
+@include ui.mobile {
   :host(.smart-list--timeline.smart-list--mobile-stepper) {
     scroll-snap-type: x mandatory;
     scrollbar-width: none;
@@ -900,7 +901,7 @@
   color: #5a3d9d;
 }
 
-@media (max-width: 760px) {
+@include ui.mobile {
   .smart-list__calendar-page--month {
     width: 100%;
     min-width: 100%;
@@ -1021,6 +1022,6 @@
   }
 }
 
-@each $tone in stage-active, stage-blocked, stage-start, stage-review, public, stage-scheduled, orange, stage-finalized, stage-suspended, deleted, review, blocked, inactive, teal, purple, danger, full {
+@each $tone in 'stage-active', 'stage-blocked', 'stage-start', 'stage-review', 'public', 'stage-scheduled', 'orange', 'stage-finalized', 'stage-suspended', 'deleted', 'review', 'blocked', 'inactive', 'teal', 'purple', 'danger', 'full' {
   .calendar-badge-color-#{$tone} { @include badgeColors.tone($tone); }
 }

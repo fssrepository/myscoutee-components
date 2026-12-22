@@ -1,3 +1,5 @@
+@use '../../../../../../styles/viewport' as ui;
+
 :host {
   display: block;
 }
@@ -235,7 +237,7 @@
   }
 }
 
-@media (max-width: 640px) {
+@include ui.mobile {
   .header-card__avatar {
     width: 74px;
     height: 74px;

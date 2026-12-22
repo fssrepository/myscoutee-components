@@ -1,4 +1,4 @@
-@if (resolvedPresentation() === 'fullscreen') {
+@if (presentation === 'fullscreen') {
   <div #fullscreenShell class="activities-rates-fullscreen">
     <article [appRateCardFrame]="card" [fullscreenWidth]="fullscreenCardWidth" [fullscreenHeight]="fullscreenCardHeight">
       <ng-container *ngTemplateOutlet="cardBody"></ng-container>
@@ -13,28 +13,28 @@
 <ng-template #cardBody>
   <div
     class="activities-rate-profile-stack"
-    [ngClass]="resolvedStackClasses()"
+    [ngClass]="card?.stackClasses"
     [class.is-pane-loading]="loading"
     [class.has-card-score-badge]="!!card?.badge"
     [class.has-card-context-badge]="!!card?.contextBadge"
     >
-    @if (resolvedSlides().length > 1) {
+    @if (slides.length > 1) {
       <div class="image-stack-indicators activities-rate-profile-indicators">
-        @if (isInteractive()) {
-          @for (slide of resolvedSlides(); track trackBySlide($index, slide); let imageIndex = $index) {
+        @if (interactive) {
+          @for (slide of slides; track $index + ':' + slide.imageUrl; let imageIndex = $index) {
             <button
               type="button"
               class="image-stack-line"
-              [class.active]="imageIndex === clampedActiveIndex()"
+              [class.active]="imageIndex === activeIndex"
               (click)="onSlideSelect(imageIndex, $event)"
               [attr.aria-label]="'profile.photo.select.aria' | i18n"
             ></button>
           }
         } @else {
-          @for (slide of resolvedSlides(); track trackBySlide($index, slide); let imageIndex = $index) {
+          @for (slide of slides; track $index + ':' + slide.imageUrl; let imageIndex = $index) {
             <span
               class="image-stack-line"
-              [class.active]="imageIndex === clampedActiveIndex()"
+              [class.active]="imageIndex === activeIndex"
             ></span>
           }
         }
@@ -43,29 +43,29 @@
 
     <div
       class="activities-rate-profile-layer activities-rate-profile-layer-active"
-      [appLazyBgImage]="currentSlideImageUrl()"
+      [appLazyBgImage]="imageUrl"
             [appLazyImageEnabled]="imagesEnabled"
       >
-      @if (currentSlideImageUrl()) {
+      @if (imageUrl) {
         <span class="activities-rate-image-loader" aria-hidden="true">
           <app-indicator kind="spinner-ring"></app-indicator>
         </span>
       }
-      @if (hasOverlay(currentSlide())) {
+      @if (slide?.primaryLine && slide?.secondaryLine) {
         <div class="activities-rate-profile-overlay">
-          <p class="activities-rate-profile-line activities-rate-profile-line-primary">{{ currentSlide()?.primaryLine }}</p>
-          <p class="activities-rate-profile-line activities-rate-profile-line-secondary" [class.activities-rate-profile-line-clamped]="!!card?.descriptionLines" [style.--description-lines]="card?.descriptionLines ?? null">{{ currentSlide()?.secondaryLine }}</p>
+          <p class="activities-rate-profile-line activities-rate-profile-line-primary">{{ slide?.primaryLine }}</p>
+          <p class="activities-rate-profile-line activities-rate-profile-line-secondary" [class.activities-rate-profile-line-clamped]="!!card?.descriptionLines" [style.--description-lines]="card?.descriptionLines ?? null">{{ slide?.secondaryLine }}</p>
         </div>
       }
     </div>
 
-    @if (isInteractive() && resolvedSlides().length > 1) {
+    @if (interactive && slides.length > 1) {
       <div class="image-stack-hit-area activities-rate-profile-hit-area">
-        @for (slide of resolvedSlides(); track trackBySlide($index, slide); let imageIndex = $index) {
+        @for (slide of slides; track $index + ':' + slide.imageUrl; let imageIndex = $index) {
           <button
             type="button"
             class="image-stack-hit-segment"
-            [attr.data-guide-field]="imageIndex === 0 && (card?.guideImageSwitch !== true || resolvedState() === 'active') ? 'image-switch' : null"
+            [attr.data-guide-field]="imageIndex === 0 && guideImageSwitch ? 'image-switch' : null"
             (click)="onSlideSelect(imageIndex, $event)"
             [attr.aria-label]="'profile.photo.select.aria' | i18n"
           ></button>
@@ -92,7 +92,7 @@
           (click)="onContextBadgeClick(contextBadge, $event)"
           >
           @if (contextBadge.icon) { <mat-icon>{{ contextBadge.icon }}</mat-icon><span>{{ contextBadge.label }}</span> }
-          @else { <span class="shared-card-context-monogram">{{ contextBadgeLabel(contextBadge) }}</span> }
+          @else { <span class="shared-card-context-monogram">{{ contextMonogram }}</span> }
           <mat-icon class="shared-card-context-chevron" aria-hidden="true">chevron_right</mat-icon>
           @if (contextBadge.counterLabel) {
             <em>{{ contextBadge.counterLabel }}</em>
@@ -107,7 +107,7 @@
           [attr.title]="contextBadge.title || contextBadge.ariaLabel || null"
           >
           @if (contextBadge.icon) { <mat-icon>{{ contextBadge.icon }}</mat-icon><span>{{ contextBadge.label }}</span> }
-          @else { <span class="shared-card-context-monogram">{{ contextBadgeLabel(contextBadge) }}</span> }
+          @else { <span class="shared-card-context-monogram">{{ contextMonogram }}</span> }
           @if (contextBadge.counterLabel) {
             <em>{{ contextBadge.counterLabel }}</em>
           }
@@ -119,7 +119,7 @@
       <button
         type="button"
         class="shared-card-profile-view-btn"
-        [attr.data-guide-field]="isInteractive() ? 'profile' : null"
+        [attr.data-guide-field]="interactive ? 'profile' : null"
         (click)="onProfileClick(profileView, $event)"
         [attr.aria-label]="'View ' + (profileView.label || 'profile')"
         >
@@ -128,12 +128,14 @@
     }
 
     @if (card?.badge; as cardBadge) {
-      @if (isBadgeInteractive()) {
+      @if (badgeInteractive) {
         <button
           type="button"
           class="activities-rate-score-badge"
           data-guide-field="score"
-          [ngClass]="badgeClassList(cardBadge, true)"
+          #badgeButton [class]="badgeClasses"
+          [class.is-active]="cardBadge.active || activeMenu()?.triggerElement === badgeButton"
+          [class.is-blink]="cardBadge.blink || transientBadgeBlink"
           [disabled]="cardBadge.disabled"
           [attr.aria-label]="cardBadge.ariaLabel"
           (pointerdown)="onBadgePointerDown($event)"
@@ -150,7 +152,9 @@
       } @else {
         <span
           class="activities-rate-score-badge"
-          [ngClass]="badgeClassList(cardBadge, false)"
+          [class]="badgeClasses"
+          [class.is-active]="cardBadge.active"
+          [class.is-blink]="cardBadge.blink || transientBadgeBlink"
           [attr.aria-label]="cardBadge.ariaLabel"
           >
           <mat-icon>star</mat-icon>

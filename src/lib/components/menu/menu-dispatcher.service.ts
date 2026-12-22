@@ -1,16 +1,55 @@
-import { Injectable, signal } from '@angular/core';
+import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
+import { isMobileViewport } from '@fssrepository/myscoutee-components/foundation';
 
+import { appMenuAnchorRect, appMenuViewport } from './menu-layout';
 import type {
-  AppMenuAnchorRect,
   AppMenuDispatchConfig,
-  AppMenuDispatchState
+  AppMenuDispatchState,
+  AppMenuKind
 } from './menu.types';
+
+const EMPTY_ITEMS: readonly never[] = [];
+
+// Popups and dispatched menus default to a selector. Forms default to inline actions.
+export function resolveAppMenu<TId extends string = string, TContext = unknown>(
+  config: Pick<AppMenuDispatchConfig<TId, TContext>,
+    'layout' | 'title' | 'filterable' | 'items' | 'model' | 'trigger'
+    | 'panelAlign' | 'panelMode' | 'closeOnSelect'>,
+  kind: AppMenuKind = 'select'
+) {
+  return {
+    kind,
+    layout: config.layout ?? 'row',
+    title: config.title ?? null,
+    filterable: config.filterable === true,
+    items: config.items ?? EMPTY_ITEMS,
+    model: config.model ?? null,
+    trigger: config.trigger ?? null,
+    panelAlign: config.panelAlign ?? 'auto',
+    panelMode: config.panelMode ?? 'auto',
+    closeOnSelect: config.closeOnSelect !== false
+  };
+}
 
 @Injectable({ providedIn: 'root' })
 export class AppMenuDispatcher {
   private readonly activeMenuRef = signal<AppMenuDispatchState | null>(null);
 
   readonly activeMenu = this.activeMenuRef.asReadonly();
+  private readonly viewportRef = signal(typeof window === 'undefined' ? null : appMenuViewport());
+  readonly viewport = this.viewportRef.asReadonly();
+  readonly mobile = computed(() => isMobileViewport(this.viewport()?.right));
+
+  constructor() {
+    // All triggers in this scope share a single resize listener.
+    if (typeof window === 'undefined') return;
+    const onResize = () => {
+      this.viewportRef.set(appMenuViewport());
+      this.refreshActiveRect();
+    };
+    window.addEventListener('resize', onResize);
+    inject(DestroyRef).onDestroy(() => window.removeEventListener('resize', onResize));
+  }
 
   open(config: AppMenuDispatchConfig, triggerElement: HTMLElement | null): void {
     const activeMenu = this.activeMenuRef();
@@ -48,46 +87,19 @@ export class AppMenuDispatcher {
     }
     this.activeMenuRef.set({
       ...activeMenu,
-      triggerRect: activeMenu.triggerElement
-        ? this.triggerRect(activeMenu.triggerElement)
-        : activeMenu.triggerRect
+      triggerRect: appMenuAnchorRect(activeMenu.triggerElement)
     });
   }
 
   private createState(config: AppMenuDispatchConfig, triggerElement: HTMLElement | null): AppMenuDispatchState {
     return {
       ...config,
-      kind: config.kind ?? 'select',
-      layout: config.layout ?? 'row',
-      filterable: config.filterable === true,
-      items: config.items ?? [],
-      model: config.model ?? null,
-      groups: config.groups ?? [],
+      ...resolveAppMenu(config, config.kind),
       value: config.value ?? null,
-      trigger: config.trigger ?? null,
       openUp: config.openUp === true,
-      panelAlign: config.panelAlign ?? 'auto',
-      panelMode: config.panelMode ?? 'auto',
-      mobileBreakpointPx: Math.max(1, Number(config.mobileBreakpointPx) || 760),
-      closeOnSelect: config.closeOnSelect !== false,
       triggerElement,
-      triggerRect: config.triggerRect ?? this.triggerRect(triggerElement),
+      triggerRect: appMenuAnchorRect(triggerElement),
       onClose: config.onClose ?? null
-    };
-  }
-
-  private triggerRect(triggerElement: HTMLElement | null): AppMenuAnchorRect | null {
-    if (!triggerElement || typeof triggerElement.getBoundingClientRect !== 'function') {
-      return null;
-    }
-    const rect = triggerElement.getBoundingClientRect();
-    return {
-      left: rect.left,
-      top: rect.top,
-      right: rect.right,
-      bottom: rect.bottom,
-      width: rect.width,
-      height: rect.height
     };
   }
 }

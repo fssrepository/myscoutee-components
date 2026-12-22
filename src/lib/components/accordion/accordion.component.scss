@@ -1,3 +1,5 @@
+@use '../../../../styles/viewport' as ui;
+
 :host {
   display: block;
   min-width: 0;
@@ -116,8 +118,7 @@
 }
 
 .ui-accordion__header {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto auto auto auto;
+  display: flex;
   align-items: center;
   gap: 0.46rem;
   min-width: 0;
@@ -162,6 +163,7 @@
 
 .ui-accordion__copy {
   display: grid;
+  flex: 1 1 0;
   gap: 0.08rem;
   min-width: 0;
 }
@@ -295,6 +297,7 @@
 
 .ui-accordion__model-actions {
   display: inline-flex;
+  flex: none;
   align-items: center;
   justify-content: center;
   min-width: 0;
@@ -387,11 +390,7 @@
   font-weight: 700;
 }
 
-@media (max-width: 620px) {
-  .ui-accordion__header {
-    grid-template-columns: auto minmax(0, 1fr) auto auto auto auto;
-  }
-
+@include ui.mobile {
   .ui-accordion__badges {
     display: none;
   }

@@ -18,17 +18,18 @@ export class ViewportSeenDirective implements AfterViewInit, OnChanges, OnDestro
   }
   ngOnChanges(): void { if (this.initialized) this.observe(); }
   private observe(): void {
-    this.observer?.disconnect();
+    this.stopObserving();
     if (!this.appViewportSeen || this.reported || document.visibilityState !== 'visible') return;
     this.zone.runOutsideAngular(() => {
-      this.observer = new IntersectionObserver(entries => {
+      this.observer = new IntersectionObserver((entries, observer) => {
+        if (observer !== this.observer) return;
         for (const entry of entries) {
           const rect = entry.intersectionRect;
           if (!entry.isIntersecting || rect.width <= 0 || rect.height <= 0 || document.visibilityState !== 'visible') continue;
           const top = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
           if (!top || !this.host.nativeElement.contains(top)) continue;
           this.reported = true;
-          this.observer?.disconnect();
+          this.stopObserving();
           // Deliberately stays outside Angular: this only appends to an in-memory outbox.
           this.viewportSeen.emit();
           break;
@@ -37,8 +38,12 @@ export class ViewportSeenDirective implements AfterViewInit, OnChanges, OnDestro
       this.observer.observe(this.host.nativeElement);
     });
   }
-  ngOnDestroy(): void {
+  private stopObserving(): void {
     this.observer?.disconnect();
+    this.observer = undefined;
+  }
+  ngOnDestroy(): void {
+    this.stopObserving();
     document.removeEventListener('visibilitychange', this.onVisible);
   }
 }

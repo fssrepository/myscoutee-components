@@ -1,3 +1,5 @@
+@use '../../../../styles/viewport' as ui;
+
 :host {
   display: flex;
   flex: 1;
@@ -28,10 +30,8 @@
   --smart-list-fullscreen-bottom-offset: calc(5.25rem + env(safe-area-inset-bottom));
 }
 
-@media (min-width: 761px) {
-  .smart-list__surface--fullscreen:has(app-pair-card[data-card-presentation='fullscreen']) {
-    --smart-list-pagination-arrow-inline-offset: 0.16rem;
-  }
+.smart-list__surface--fullscreen:has(app-pair-card[data-card-presentation='fullscreen']) {
+  --smart-list-pagination-arrow-inline-offset: 0.16rem;
 }
 
 .smart-list__surface--compact-horizontal {
@@ -855,7 +855,7 @@
   padding: 0.32rem 0.58rem;
 }
 
-@media (max-width: 760px) {
+@include ui.mobile {
   .smart-list__surface--fullscreen-with-rating-bar {
     --smart-list-fullscreen-bottom-offset: calc(5.25rem + env(safe-area-inset-bottom));
   }
@@ -897,7 +897,8 @@
     margin-inline: var(--smart-list-horizontal-mobile-surface-margin, 0.72rem);
   }
 
-  .smart-list__surface--fullscreen {
+  .smart-list__surface--fullscreen,
+  .smart-list__surface--fullscreen:has(app-pair-card[data-card-presentation='fullscreen']) {
     --smart-list-pagination-arrow-inline-offset: -1.1rem;
     margin-inline: var(--smart-list-fullscreen-mobile-surface-margin, 0.72rem);
   }
@@ -970,7 +971,7 @@
   grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--smart-list-min-column-width)), 1fr));
   align-content: start;
 
-  @media (max-width: 760px) {
+  @include ui.mobile {
     &.smart-list--mobile-columns {
       grid-template-columns: repeat(var(--smart-list-mobile-columns), minmax(0, 1fr));
     }
@@ -1029,7 +1030,7 @@
     pointer-events: auto;
   }
 
-  @media (max-width: 760px) {
+  @include ui.mobile {
     .smart-list__stage-overlay:has(app-pair-card) {
       .smart-list__fullscreen-surface,
       .smart-list__rating-outlet {

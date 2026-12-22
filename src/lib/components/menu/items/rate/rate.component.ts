@@ -35,6 +35,9 @@ export class RateComponent implements OnDestroy, OnChanges {
   private profileType: string | undefined;
 
   ngOnChanges(): void {
+    const scale = this.resolvedScale;
+    this.minimumScore = scale.length ? Math.min(...scale) : 1;
+    this.maximumScore = scale.length ? Math.max(...scale) : 10;
     if (this.subjectKey !== this.config?.subjectKey || this.profileType !== this.config?.criteriaDefinition?.profileType) {
       this.subjectKey = this.config?.subjectKey;
       this.profileType = this.config?.criteriaDefinition?.profileType;
@@ -43,6 +46,7 @@ export class RateComponent implements OnDestroy, OnChanges {
       this.criterionValues = [];
       this.criterionShiftOrigin = null;
     }
+    this.prepareSliders();
   }
 
   protected get criteria() { return this.config?.criteriaDefinition?.criteria ?? []; }
@@ -53,6 +57,7 @@ export class RateComponent implements OnDestroy, OnChanges {
     if (this.resolvedReadonly) return;
     if (this.detailModel) { this.detailModel = null; return; }
     this.ensureCriteria();
+    this.prepareSliders();
     const rect = (this.host.nativeElement.closest('.app-menu__panel') ?? this.host.nativeElement).getBoundingClientRect();
     this.detailModel = { title: 'rating.details', ariaLabel: 'rating.details', size: 'default',
       backdrop: false, hideFloatingControls: true, closeOnBackdrop: false, mobilePresentation: 'compact',
@@ -76,6 +81,7 @@ export class RateComponent implements OnDestroy, OnChanges {
     this.criterionShiftOrigin = null;
     this.stagedValue = ratingAverage(this.criterionValues);
     this.dirty = true;
+    this.prepareSliders();
     this.valueChange.emit(this.stagedValue);
   }
 
@@ -167,13 +173,8 @@ export class RateComponent implements OnDestroy, OnChanges {
     return this.dockEnabled ? (this.config?.dock?.state ?? 'hidden') : 'hidden';
   }
 
-  protected get minimumScore(): number {
-    return this.resolvedScale.length > 0 ? Math.min(...this.resolvedScale) : 1;
-  }
-
-  protected get maximumScore(): number {
-    return this.resolvedScale.length > 0 ? Math.max(...this.resolvedScale) : 10;
-  }
+  protected minimumScore = 1;
+  protected maximumScore = 10;
 
   protected get displayValue(): number {
     if (this.dirty) {
@@ -186,14 +187,28 @@ export class RateComponent implements OnDestroy, OnChanges {
     return normalizedValue > 0 ? normalizedValue : this.defaultScore();
   }
 
-  protected percent(score: number): number {
+  protected mainSlider = this.sliderView(this.displayValue);
+  protected criterionSliders: Array<typeof this.mainSlider> = [];
+
+  private prepareSliders(): void {
+    if (this.detailModel) this.ensureCriteria();
+    this.mainSlider = this.sliderView(this.displayValue);
+    this.criterionSliders = this.criterionValues.map(score => this.sliderView(score));
+  }
+
+  private sliderView(score: number) {
+    const percent = this.percent(score);
+    return { percent, style: this.sliderStyle(percent) };
+  }
+
+  private percent(score: number): number {
     return ((score - this.minimumScore) / Math.max(1, this.maximumScore - this.minimumScore)) * 100;
   }
 
-  protected sliderStyle(score: number): Record<string, string> {
+  private sliderStyle(percent: number): Record<string, string> {
     const states = this.config?.stateColors;
     if (states?.length) {
-      const index = Math.round(this.percent(score) * (states.length - 1) / 100);
+      const index = Math.round(percent * (states.length - 1) / 100);
       const selected = states[Math.max(0, Math.min(states.length - 1, index))];
       const stops = states.flatMap((state, i) => [
         `${state.background} ${i === 0 ? 0 : (i - .5) * 100 / (states.length - 1)}%`,
@@ -203,7 +218,6 @@ export class RateComponent implements OnDestroy, OnChanges {
         '--rate-slider-accent-text': selected.text, '--rate-slider-accent-text-shadow': 'none',
         '--rate-state-track': `linear-gradient(90deg, ${stops.join(', ')})`};
     }
-    const percent = this.percent(score);
     const hue = Math.round(210 - (percent / 100) * 230);
     const darkText = percent >= 38 && percent <= 82;
     return {
@@ -231,6 +245,7 @@ export class RateComponent implements OnDestroy, OnChanges {
     this.criterionValues = shiftRatingCriteria(this.criterionShiftOrigin, this.stagedValue, this.minimumScore, this.maximumScore);
     this.stagedValue = this.criterionValues.length ? ratingAverage(this.criterionValues) : Math.round(this.stagedValue);
     this.dirty = true;
+    this.prepareSliders();
     this.valueChange.emit(this.stagedValue);
     this.cdr.markForCheck();
   }
@@ -247,6 +262,7 @@ export class RateComponent implements OnDestroy, OnChanges {
     }
     this.detailModel = null;
     this.dirty = false;
+    this.prepareSliders();
     this.scoreSelect.emit({ score, ratingSnapshot });
   }
 

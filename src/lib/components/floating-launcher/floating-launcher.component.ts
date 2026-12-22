@@ -1,3 +1,4 @@
+import { isMobileViewport } from '@fssrepository/myscoutee-components/foundation';
 import { Component, DestroyRef, ElementRef, EventEmitter, Input, Output, ViewChild, afterEveryRender, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 import { AppMenuComponent, type AppMenuDragEvent, type AppMenuDragPosition, type AppMenuItemSelectEvent, type AppMenuTrigger } from '../menu/index';
@@ -92,7 +93,7 @@ export class FloatingLauncherComponent {
     // Measure the stable drag host, not a button's hover/pressed visual state.
     const rect = menu.getBoundingClientRect();
     if (!rect.width || !rect.height || viewport.getComputedStyle(menu).visibility === 'hidden') return;
-    const mobile = viewport.innerWidth <= 760;
+    const mobile = isMobileViewport(viewport.innerWidth);
     // Keep the existing anchor steady during a tour or divider resize. Peer
     // clearance still applies if a launcher is dragged over the other one.
     const frozen = mobile && !!document.querySelector('.explanation-guide-overlay, .activities-rate-profile-stack.is-resizing');

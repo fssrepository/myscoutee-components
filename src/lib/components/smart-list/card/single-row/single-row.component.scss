@@ -1,3 +1,4 @@
+@use '../../../../../../styles/viewport' as ui;
 @use 'sass:list';
 @use '../../../../../../styles/_contextual-colors' as colors;
 :host {
@@ -370,6 +371,7 @@
 
 .ui-single-row__menu-trigger {
   position: relative;
+  flex: 0 0 auto;
   width: 32px;
   min-width: 32px;
   height: 32px;
@@ -386,17 +388,11 @@
   transition:
     background-color 0.16s ease,
     border-color 0.16s ease,
-    color 0.16s ease,
-    transform 0.16s ease;
-}
-
-.ui-single-row__menu-trigger:hover {
-  transform: translateY(-1px);
+    color 0.16s ease;
 }
 
 .ui-single-row__menu-trigger:disabled {
   cursor: wait;
-  transform: none;
 }
 
 .ui-single-row__menu-badge {
@@ -405,18 +401,7 @@
   right: -0.35rem;
 }
 
-.ui-single-row__menu,
-.ui-single-row__menu-trigger {
-  display: inline-flex;
-  flex: 0 0 auto;
-}
-
-.ui-single-row--with-top-right .ui-single-row__menu,
-.ui-single-row--with-top-right .ui-single-row__menu-trigger {
-  margin-top: 0;
-}
-
-@media (max-width: 760px) {
+@include ui.mobile {
   .ui-single-row {
     grid-template-columns: auto minmax(0, 1fr);
   }
@@ -443,11 +428,6 @@
     flex-wrap: nowrap;
     padding-top: 0;
     z-index: 2;
-  }
-
-  .ui-single-row--with-top-right .ui-single-row__menu,
-  .ui-single-row--with-top-right .ui-single-row__menu-trigger {
-    margin-top: 0;
   }
 
   .ui-single-row__top-right {

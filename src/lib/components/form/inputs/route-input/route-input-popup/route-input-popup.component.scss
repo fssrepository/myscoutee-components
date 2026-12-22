@@ -1,3 +1,5 @@
+@use '../../../../../../../styles/viewport' as ui;
+
 :host {
   display: contents;
 }
@@ -151,7 +153,7 @@
   font-weight: 700;
 }
 
-@media (max-width: 760px) {
+@include ui.mobile {
   .route-input-popup__body {
     max-height: none;
     min-height: 0;

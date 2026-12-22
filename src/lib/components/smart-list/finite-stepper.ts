@@ -1,3 +1,4 @@
+import { clampProgress } from '../../foundation/utils/number-utils';
 import type {
   SmartListCursorState,
   SmartListPaginationStep
@@ -55,7 +56,7 @@ export class FiniteStepper<T> {
     return {
       index,
       total,
-      progress: index >= total ? 1 : lastItemIndex > 0 ? clampNumber(index / lastItemIndex, 0, 1) : 0,
+      progress: index >= total ? 1 : lastItemIndex > 0 ? clampProgress(index / lastItemIndex) : 0,
       canPrev: index > 0,
       canNext: index < lastItemIndex,
       item: index < items.length ? (items[index] ?? null) : null
@@ -171,11 +172,4 @@ export class FiniteStepper<T> {
     }
     this.callbacks.markDirty();
   }
-}
-
-function clampNumber(value: number, min: number, max: number): number {
-  if (!Number.isFinite(value)) {
-    return min;
-  }
-  return Math.min(max, Math.max(min, value));
 }

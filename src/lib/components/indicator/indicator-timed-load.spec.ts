@@ -7,7 +7,7 @@ describe('Timed load ring', () => {
   it('runs timed progress on HTML transform layers without JavaScript progress frames', () => {
     const fixture = TestBed.createComponent(IndicatorComponent);
     Object.assign(fixture.componentInstance, { kind: 'load-ring', state: 'loading', durationMs: 1500 });
-    const frame = vi.spyOn(globalThis, 'requestAnimationFrame');
+    const frame = vi.spyOn(globalThis, 'requestAnimationFrame').mockClear();
     fixture.componentInstance.ngOnChanges({});
     expect(frame).not.toHaveBeenCalled();
     fixture.detectChanges();
@@ -29,7 +29,7 @@ describe('Timed load ring', () => {
     fixture.componentRef.setInput('kind', 'bar');
     fixture.componentRef.setInput('state', 'loading');
     fixture.componentRef.setInput('durationMs', 3000);
-    const frame = vi.spyOn(globalThis, 'requestAnimationFrame');
+    const frame = vi.spyOn(globalThis, 'requestAnimationFrame').mockClear();
     fixture.detectChanges();
     expect(frame).not.toHaveBeenCalled();
     expect(fixture.nativeElement.querySelector('.app-indicator__bar-loading.is-timed')).not.toBeNull();
@@ -77,6 +77,8 @@ describe('Action ring shared SVG definitions', () => {
       });
       const progress = svg.querySelector('.app-indicator__action-ring-progress')!;
       expect(progress.tagName.toLowerCase()).toBe(shape === 'circle' ? 'circle' : 'path');
+      expect(progress.getAttribute('pathLength')).toBe('100');
+      expect(progress.getAttribute('stroke-dasharray')).toBe('100');
       expect(progress.getAttribute('stroke')).toBe(`url(#${gradients[2].id})`);
       expect(svg.getAttribute('preserveAspectRatio')).toBe(shape === 'circle' ? null : 'none');
       fixture.componentRef.setInput('state', 'error'); fixture.detectChanges();

@@ -11,12 +11,9 @@ import type {
   PageResult
 } from '../../foundation/list/list.types';
 import type {
-  AppMenuAnchorRect,
+  AppMenuDispatchConfig,
   AppMenuDispatchState,
   AppMenuItem,
-  AppMenuKind,
-  AppMenuPanelAlign,
-  AppMenuPanelMode,
   AppMenuRateConfig
 } from '../menu/index';
 import type { SmartListLocalSortKey } from './smart-list-local-sort';
@@ -53,8 +50,6 @@ export interface SmartListLoadContext {
 
 export type SmartListLoadPage<T, TFilters extends SmartListFilters = SmartListFilters>
   = (query: ListQuery<TFilters>, context?: SmartListLoadContext) => Observable<PageResult<T>>;
-export type SmartListLoaders<T, TFilters extends SmartListFilters = SmartListFilters>
-  = Partial<Record<string, SmartListLoadPage<T, TFilters>>>;
 
 export interface SmartListGroup<T> {
   label: string;
@@ -106,17 +101,10 @@ export interface SmartListItemTemplateContext<T, TFilters extends SmartListFilte
   openMenu: (request: SmartListItemMenuRequest) => void;
 }
 
-export interface SmartListItemMenuRequest {
-  id: string;
-  kind?: AppMenuKind;
+export interface SmartListItemMenuRequest extends Pick<AppMenuDispatchConfig,
+  'id' | 'kind' | 'items' | 'panelAlign' | 'panelMode' | 'closeOnSelect'> {
   title?: string | null;
-  items?: readonly AppMenuItem<string, unknown>[];
-  triggerRect?: AppMenuAnchorRect | null;
-  openUp?: boolean;
-  panelAlign?: AppMenuPanelAlign;
-  panelMode?: AppMenuPanelMode;
-  closeOnSelect?: boolean;
-  closeTrigger?: (() => void) | null;
+  triggerElement: HTMLElement;
 }
 
 export interface SmartListItemMenuContext<T> {
@@ -283,16 +271,6 @@ export interface SmartListTimelineConfig<T, TFilters extends SmartListFilters = 
   offsetLabel?: (offsetMinutes: number, query: ListQuery<TFilters>) => string;
 }
 
-export interface SmartListViewConfig<T, TFilters extends SmartListFilters = SmartListFilters> {
-  key: string;
-  label: string;
-  icon?: string;
-  mode?: SmartListViewMode;
-  groupBy?: string;
-  pageSize?: number;
-  loadPage?: SmartListLoadPage<T, TFilters>;
-}
-
 export interface SmartListGroupMarkerContext<T, TFilters extends SmartListFilters = SmartListFilters> {
   group: SmartListGroup<T>;
   groupIndex: number;
@@ -383,11 +361,11 @@ export type SmartListConverterResolver<T, TFilters extends SmartListFilters = Sm
   | ((query: ListQuery<TFilters>) => SmartListConverter<unknown, T, TFilters> | null);
 
 export interface SmartListConfig<T, TFilters extends SmartListFilters = SmartListFilters> {
-  pageSize?: number;
+  /** A fixed page size or a list size with overrides for calendar and timeline pages. */
+  pageSize?: number | ({ list: number } & Partial<Record<SmartListViewMode, number>>);
   mobilePageSizeCap?: number | null;
   compactHorizontal?: SmartListConfigValue<boolean, TFilters>;
   mobileStepper?: SmartListConfigValue<boolean, TFilters>;
-  initialPageCount?: number;
   initialPageSize?: number;
   preloadOffsetPx?: number;
   showBackgroundLoadingProgress?: SmartListConfigValue<boolean, TFilters>;
@@ -420,7 +398,6 @@ export interface SmartListConfig<T, TFilters extends SmartListFilters = SmartLis
   initialScrollAnchor?: SmartListInitialScrollAnchor;
   prependRestoreMode?: SmartListPrependRestoreMode;
   prependRevealPx?: number;
-  views?: ReadonlyArray<SmartListViewConfig<T, TFilters>>;
   calendar?: SmartListCalendarConfig<T, TFilters>;
   timeline?: SmartListTimelineConfig<T, TFilters>;
   containerClass?: SmartListConfigValue<SmartListClassValue, TFilters>;
@@ -428,7 +405,6 @@ export interface SmartListConfig<T, TFilters extends SmartListFilters = SmartLis
   groupMarkerClass?: SmartListConfigValue<SmartListClassValue, TFilters>;
   footerSpacerHeight?: SmartListConfigValue<string | null, TFilters>;
   calendarVariant?: SmartListConfigValue<SmartListCalendarVariant, TFilters>;
-  presentation?: SmartListConfigValue<SmartListPresentation, TFilters>;
   selectMode?: SmartListConfigValue<boolean, TFilters>;
   listLayout?: SmartListConfigValue<SmartListListLayout, TFilters>;
   listFlow?: SmartListConfigValue<SmartListListFlow, TFilters>;

@@ -1,3 +1,5 @@
+@use '../../../../styles/viewport' as ui;
+
 :host {
   display: block;
 }
@@ -186,7 +188,7 @@
   }
 }
 
-@media (max-width: 760px) {
+@include ui.mobile {
   .ui-prompt {
     padding: 0 0.35rem;
   }

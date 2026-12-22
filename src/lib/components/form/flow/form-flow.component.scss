@@ -1,3 +1,4 @@
+@use '../../../../../styles/viewport' as ui;
 @use '../../../../../styles/_contextual-colors' as colors;
 :host {
   display: block;
@@ -714,7 +715,6 @@
 
 .form-flow--grouped .form-flow__slide--media .form-flow__control--image app-image-carousel,
 .form-flow--grouped .form-flow__slide--media .form-flow__control--image app-image-gallery {
-  --image-single-slot-height: var(--form-flow-media-image-height);
   flex: 0 0 auto;
   width: var(--form-flow-grouped-media-image-width, auto);
   height: var(--form-flow-media-image-height);
@@ -1280,7 +1280,7 @@
   text-align: center;
 }
 
-@media (max-width: 720px) {
+@include ui.mobile {
   .form-flow {
     border-radius: 0;
   }

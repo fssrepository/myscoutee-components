@@ -49,6 +49,10 @@ await writeFile(path.join(output, 'package.json'), JSON.stringify(pkg, null, 2) 
 // Preserve ESM loading boundaries, including lazy imports, as seed tooling does.
 await import('@angular/compiler');
 const foundation = await import(pathToFileURL(path.join(output, 'fesm2022/components-foundation.mjs')));
+const viewportStyles = await readFile(path.join(output, 'styles/_viewport.scss'), 'utf8');
+if (!viewportStyles.includes(`@media ${foundation.MOBILE_VIEWPORT_QUERY} {`)) {
+  throw new Error('The mobile Sass mixin and the Angular viewport query must match.');
+}
 const names = Object.keys(foundation);
 const fixture = await mkdtemp(path.join(tmpdir(), 'components-release-api-'));
 try {

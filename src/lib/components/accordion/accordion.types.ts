@@ -1,24 +1,9 @@
-import type {
-  AppMenuItem,
-  AppMenuItemSelectEvent,
-  AppMenuKind,
-  AppMenuModel,
-  AppMenuPalette,
-  AppMenuPanelAlign,
-  AppMenuPanelMode,
-  AppMenuTrigger
-} from '../menu/index';
+import type { AppMenuDispatchConfig, AppMenuPalette } from '../menu/index';
 
-export interface UiAccordionActionMenu<TContext = unknown> {
+/** The surrounding list or menu outlet handles the selection. */
+export interface UiAccordionActionMenu<TContext = unknown>
+  extends Pick<AppMenuDispatchConfig<string, TContext>, 'items' | 'model' | 'trigger'> {
   guideControlId?: string;
-  kind?: AppMenuKind;
-  trigger?: AppMenuTrigger | null;
-  items?: readonly AppMenuItem<string, TContext>[];
-  model?: AppMenuModel<string, TContext> | null;
-  panelAlign?: AppMenuPanelAlign;
-  panelMode?: AppMenuPanelMode;
-  mobileBreakpointPx?: number;
-  closeOnSelect?: boolean;
 }
 
 export interface UiAccordionBadge {
@@ -37,8 +22,6 @@ export interface UiAccordionItem<TId extends string = string, TContext = unknown
   title: string;
   subtitle?: string | null;
   icon?: string | null;
-  labelSize?: UiAccordionLabelSize | null;
-  badge?: string | number | null;
   badges?: readonly UiAccordionBadge[] | null;
   palette?: AppMenuPalette;
   disabled?: boolean;
@@ -54,7 +37,6 @@ export interface UiAccordionItem<TId extends string = string, TContext = unknown
 
 export interface UiAccordionModel<TId extends string = string, TContext = unknown, TMenuContext = unknown> {
   items: readonly UiAccordionItem<TId, TContext, TMenuContext>[];
-  multi?: boolean;
   labelSize?: UiAccordionLabelSize | null;
   emptyTitle?: string | null;
   emptyDescription?: string | null;
@@ -71,12 +53,5 @@ export interface UiAccordionSelectionToggleEvent<TId extends string = string, TC
   id: TId;
   item: UiAccordionItem<TId, TContext, TMenuContext>;
   selected: boolean;
-  sourceEvent: Event;
-}
-
-export interface UiAccordionActionMenuSelectEvent<TId extends string = string, TContext = unknown, TMenuContext = unknown> {
-  id: TId;
-  item: UiAccordionItem<TId, TContext, TMenuContext>;
-  itemSelect: AppMenuItemSelectEvent<string, TMenuContext>;
   sourceEvent: Event;
 }

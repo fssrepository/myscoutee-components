@@ -1,3 +1,5 @@
+@use '../../../../../../styles/viewport' as ui;
+
 :host { display: block; min-width: 0; }
 
 .payment-card {
@@ -45,8 +47,8 @@
 .payment-card__status--expired { background: #d62839; }
 .payment-card__status--retokenize,
 .payment-card__status--update-needed { background: #2563b8; }
-.payment-card__status--action { font: inherit; cursor: pointer; transition: transform .14s ease, background-color .14s ease, box-shadow .14s ease; }
-.payment-card__status--action:hover { background: #ed3145; box-shadow: 0 .35rem 1rem rgba(160, 22, 40, .34); transform: translateY(-1px); }
+.payment-card__status--action { font: inherit; cursor: pointer; transition: background-color .14s ease, box-shadow .14s ease; }
+.payment-card__status--action:hover { background: #ed3145; box-shadow: 0 .35rem 1rem rgba(160, 22, 40, .34); }
 .payment-card__status--retokenize.payment-card__status--action:hover { background: #1d4f96; box-shadow: 0 .35rem 1rem rgba(29, 79, 150, .34); }
 .payment-card__status--action:focus-visible { outline: 3px solid rgba(255,255,255,.96); outline-offset: 2px; }
 
@@ -58,6 +60,6 @@
 .payment-card__footer strong { overflow: hidden; font-size: clamp(.64rem, 1.8vw, .82rem); text-overflow: ellipsis; white-space: nowrap; }
 .payment-card__brand { justify-self: end; }
 
-@media (max-width: 520px) {
+@include ui.mobile {
   .payment-card__content { inset: auto 1rem .82rem; gap: .55rem; }
 }

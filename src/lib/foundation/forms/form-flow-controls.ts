@@ -34,8 +34,7 @@ export const FORM_FLOW_BUILTIN_CONTROLS: FormFlowControls['renderers'] = {
   },
   route: {
     load: () => import('../../components/form/inputs/route-input/route-input.component').then(m => m.RouteInputComponent),
-    inputs: context => ({config: (context.control.config as {model?: unknown} | null)?.model ?? {},
-      readOnly: context.disabled, disabled: context.disabled}),
+    inputs: context => ({config: (context.control.config as {model?: unknown} | null)?.model ?? {}}),
     value: context => context.stringArrayValue
   }
 };

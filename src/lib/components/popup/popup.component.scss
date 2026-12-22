@@ -1,3 +1,4 @@
+@use '../../../../styles/viewport' as ui;
 @use '../../../../styles/_contextual-colors' as colors;
 @use '../../../../styles/_media-badge' as mediaBadge;
 @use '../../../../styles/_popup-close-button' as popupClose;
@@ -26,10 +27,8 @@ app-popup {
   padding: 0;
 }
 
-@media (min-width: 761px) {
-  .ui-popup--auto-height {
-    align-items: center;
-  }
+.ui-popup--auto-height {
+  align-items: center;
 }
 
 .ui-popup__backdrop {
@@ -433,11 +432,9 @@ app-popup {
   overflow: hidden;
 }
 
-@media (min-width: 761px) {
-  .ui-popup__panel--overflow-visible,
-  .ui-popup__body--overflow {
-    overflow: visible;
-  }
+.ui-popup__panel--overflow-visible,
+.ui-popup__body--overflow {
+  overflow: visible;
 }
 
 .ui-popup__action {
@@ -624,7 +621,11 @@ app-popup {
 
 @include popupClose.styles('.ui-popup__close');
 
-@media (max-width: 760px) {
+@include ui.mobile {
+  .ui-popup__panel--overflow-visible {
+    overflow: hidden;
+  }
+
   .ui-popup {
     padding: 0;
     align-items: stretch;

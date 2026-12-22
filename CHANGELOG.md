@@ -1,5 +1,104 @@
 # Changelog
 
+## Unreleased
+
+Menu buttons share the same trigger presentation for local and outlet
+panels. Supply a drag position to enable dragging a floating launcher.
+Long press activates dragging after 350 ms. Remove `draggable` and
+`dragActivationDelayMs`.
+
+Use `badge` and `statusBadge` objects on text cards. Each has a label
+and optional icon, tone, accessible label and guide field. The primary
+badge also supports position and interaction. Use `selection` for the
+selected, read-only and disabled states. For rating cards choose one
+badge action (`click`, `menu` or `none`). Omit payment menu actions to
+show a payment card without a menu.
+
+Tour visibility is reported by `visibleChange` once the card is ready.
+Remove the `visible` input from the tour model. Pass a null prompt model
+to hide a prompt. Set `icon.kind` to `image` or `material`.
+
+Bind a local confirmation directly to `dialog`, using `onCancel` and
+`onConfirm` for its callbacks. Render it while open or pass `null`.
+Omit `dialog` on the single global host. Remove `visible` and `useStore`.
+
+Progress uses a normalized SVG path length of 100. Remove `ringPerimeter`,
+`perimeter`, `surfaceRadiusPx` and `autoProgress`. Loading bars and rings
+animate when `position` is absent. Pass a number, including zero, for
+controlled progress. Only the displayed copy value receives copy feedback.
+
+Provide the live deployment name and logo once with `UI_BRANDING`. Remove
+`[branding]` from the logo component and headers. The optional accessible
+label remains separate from the deployment name.
+
+Pass accordion badges through `item.badges`, set `labelSize` on the model
+and control expanded items with `item.open`. Remove the unused `multi`
+flag. Action menus use the containing list's `menuItemSelect` or the
+surrounding menu outlet's `itemSelect`. Put row context on each action.
+
+Use `presentation="compact"` for compact slots. A single compact slot sizes
+itself to its container. Omit the old `compact` and `autoSize` inputs.
+
+Use `presentation` for image carousels. The default is `slots`. Use `editor`
+for a selected image preview, `slideshow` for viewing, and `cover` for the
+gallery launcher. Supply the entire image array and its capacity in
+`slotCount`. The cover displays one image and counts the entire gallery.
+Remove `expandable`, `galleryCapacity`, `galleryImageCount`, `previewMode`
+and `slideshow` bindings. FormFlow also uses `presentation` for gallery
+covers and editors.
+
+Calendar and timeline pages share the `app-smart-list-page-card` selector.
+
+SmartList accepts one `loadPage` callback. Use `query.view` inside it for
+view-dependent loading. Pass live view, sort, direction, filters and grouping
+through `[query]`. Static defaults remain in the list configuration.
+
+Set `[presentation]` on SmartList to switch between list and fullscreen.
+Use `defaultView` for the initial view. Replace `views` with a single
+`pageSize` or sizes by mode such as `{ list: 20, week: 14, month: 42 }`.
+The first request can still use `initialPageSize`. Each list starts with
+one request, so remove `initialPageCount`.
+
+Image cards take one `[card]` with the image, text, label, media actions and
+optional menu. Use `card.menu` on image cards and `[menu]` on text cards.
+Both accept `items`, `id`, `title`, `trigger` and `context`. An image card
+can also set `menu.position`. Move the text card palette and counter into
+`menu.trigger`. A menu without items shows no trigger.
+
+Use `@include ui.mobile` from the styles entry and `isMobileViewport()` or
+`MOBILE_VIEWPORT_QUERY` from foundation. Mobile applies through 760 CSS pixels.
+Menus no longer take `mobileBreakpointPx`. Multi-image pages show one slot on
+mobile and four on desktop. Slideshows still show one image per page.
+
+Single rows emit `menuRequest` with `context.card` on each action. Text cards
+use `menuId` and the nearest outlet. Handle selection once per list or popup.
+Remove the former shared-menu switches and per-card selection handlers.
+
+FormFlow date controls read metadata from `config.model.meta`. Use
+`precision: 'minute'` for a date with time and `mode: 'time'` for a clock
+field. Remove the former `time` flag and `time.enabled`. Set
+`timeOpenOnClick: false` to keep click-to-open disabled.
+Open menus retain their animation when switching between desktop and mobile.
+
+Send InfoCard and PaymentCard actions to the owning list with
+`(menuRequest)="openMenu($event)"` and handle `menuItemSelect` on SmartList.
+Use `event.context.item` for the payment card. InfoCard's `menuAction` still
+handles overlay and footer buttons. Pass the live `triggerElement` on menu
+requests so scrolling can update the anchor. The outlet reads its `menu`
+and `items` inputs as signals and shares one measurement across the panel
+and host bindings.
+
+Use `model.groups` for grouped menu items, including branches, popup controls
+and detached triggers. Move `model.nodes`, top-level `groups` and Angular
+`[groups]` bindings to this field. Direct `items` still supplies flat actions.
+The summary, counter and guide helpers no longer accept separate fallback
+groups. Pass the selected value to `appMenuModelSummary(model, { value })`
+and define the identity key once on the model.
+
+FormFlow now uses the same item identity and traversal as the menu. Object
+selections resolve to the same live labels in the trigger and the form summary.
+Guide inventory includes children of distinct branches sharing a guide ID.
+
 ## 1.5.0 — 2026-10-24
 
 Keep the tour highlight's base glow continuously visible and pulse only an

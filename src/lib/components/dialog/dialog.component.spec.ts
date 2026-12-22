@@ -23,6 +23,30 @@ describe('Dialog configured UI modes', () => {
     return TestBed.createComponent(DialogComponent);
   }
 
+  it('honors local close options without borrowing a pending store callback', () => {
+    const fixture = configure();
+    const onCancel = vi.fn(), cancelAction = vi.fn();
+    const store = TestBed.inject(DialogStore);
+    store.open({ title: 'Stored', onCancel });
+    fixture.componentRef.setInput('dialog', { title: 'Local', showClose: true,
+      allowBackdropClose: false, showActions: false, onCancel: cancelAction });
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    expect(root.querySelector('h3')?.textContent).toBe('Local');
+    expect(root.querySelector('.dialog-actions')).toBeNull();
+    root.querySelector<HTMLElement>('.dialog-backdrop')!.click();
+    expect(cancelAction).not.toHaveBeenCalled();
+    root.querySelector<HTMLElement>('.popup-close')!.click();
+    expect(cancelAction).toHaveBeenCalledOnce();
+    expect(onCancel).not.toHaveBeenCalled();
+    fixture.componentRef.setInput('dialog', null);
+    fixture.detectChanges();
+    expect(root.querySelector('.dialog-panel')).toBeNull();
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(store.dialog()?.title).toBe('Stored');
+  });
+
   it('renders prepared confirmation text from its signal store and refreshes that text through the store', () => {
     const language = signal('en');
     const fixture = configure([{ provide: DIALOG_TEXT, useValue: (value: string) => value ? `${language()}:${value}` : '' }]);
@@ -50,7 +74,7 @@ describe('Dialog configured UI modes', () => {
     await vi.waitFor(() => { fixture.detectChanges(); expect(document.querySelector('.explanation-popup__html')?.textContent).toBe('Prepared HTML content'); });
     expect(document.querySelector('.explanation-popup__item--span-2 h3')?.textContent).toBe('Prepared section title');
     const config: TourDialogConfig = { mode: 'tour', actions: { close, empty() {}, visibleChange() {}, stepChange() {} }, model: {
-      open: true, loading: false, loadError: false, noGuide: true, visible: true, contextKey: 'unrelated-product',
+      open: true, loading: false, loadError: false, noGuide: true, contextKey: 'unrelated-product',
       stepIndex: 0, fields: [], content: null,
       labels: { heading: 'Prepared tour', close: 'Prepared close', back: 'Prepared back', next: 'Prepared next',
         done: 'Prepared done', empty: 'Prepared empty text', errorTitle: 'Prepared error', errorBody: 'Prepared error body' }

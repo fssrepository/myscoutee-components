@@ -60,6 +60,21 @@ describe('rating card shared interactions', () => {
   }
 
   describe.each<CardKind>(['single', 'pair'])('%s card', kind => {
+    it('updates the visible slide and presentation when the same row is replaced', () => {
+      const row = cardData(kind);
+      const fixture = create(kind, row);
+      const root: HTMLElement = fixture.nativeElement;
+      const slides = [{ imageUrl: '', primaryLine: 'Fresh', secondaryLine: 'Details' }];
+      const card = 'slots' in row
+        ? { ...row, slots: row.slots.map(slot => ({ ...slot, slides })) }
+        : { ...row, slides };
+      fixture.componentRef.setInput('card', { ...card, presentation: 'fullscreen', state: 'active' });
+      fixture.detectChanges();
+      expect(root.textContent).toContain('Fresh');
+      expect(root.textContent).toContain('Details');
+      expect(root.getAttribute('data-card-presentation')).toBe('fullscreen');
+    });
+
     it('preserves its default badge position and inherited outputs', () => {
       const fixture = create(kind);
       const badgeClick = vi.fn(), detailClick = vi.fn();
@@ -99,29 +114,22 @@ describe('rating card shared interactions', () => {
       expect((root.firstElementChild as HTMLElement).style.height).toBe('');
     });
 
-    it('keeps the menu payload, trigger position and close callback', () => {
+    it('sends the original badge button and card to the list menu', () => {
       const card = cardData(kind);
-      card.badge = { ...card.badge!, menuRequest: true };
+      card.badge = { ...card.badge!, action: 'menu' };
       const fixture = create(kind, card);
       const requests: CardMenuRequestEvent<SingleCardData | PairCardData>[] = [];
       fixture.componentInstance.menuRequest.subscribe(event => requests.push(event));
       const badge = fixture.nativeElement.querySelector('.activities-rate-score-badge') as HTMLButtonElement;
-      vi.spyOn(badge, 'getBoundingClientRect').mockReturnValue({
-        left: 10, top: 740, right: 90, bottom: 760, width: 80, height: 20, x: 10, y: 740, toJSON: () => ({})
-      });
-      vi.stubGlobal('innerHeight', 800);
       badge.click(); fixture.detectChanges();
       expect(requests).toHaveLength(1);
-      expect(requests[0]).toMatchObject({ id: card.rowId, card, badge: card.badge, actions: [], openUp: true,
-        triggerRect: { left: 10, top: 740, right: 90, bottom: 760, width: 80, height: 20 } });
-      expect(badge.classList.contains('is-active')).toBe(true);
-      requests[0].closeTrigger(); fixture.detectChanges();
-      expect(badge.classList.contains('is-active')).toBe(false);
+      expect(requests[0]).toMatchObject({ id: card.rowId, card, badge: card.badge, actions: [] });
+      expect(requests[0].triggerElement).toBe(badge);
     });
 
     it('keeps a noninteractive badge static and preserves explicit layout and disabled styling', () => {
       const card = cardData(kind);
-      card.badge = { label: 'Received', interactive: false, disabled: true, layout: 'pair-overlap' };
+      card.badge = { label: 'Received', action: 'none', disabled: true, layout: 'pair-overlap' };
       const fixture = create(kind, card);
       const click = vi.fn();
       fixture.componentInstance.badgeClick.subscribe(click);

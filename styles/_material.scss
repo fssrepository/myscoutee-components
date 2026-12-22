@@ -1,3 +1,5 @@
+@use './viewport' as ui;
+
 @mixin material-controls() {
   .popup-filter-picker,
   .activities-view-picker {
@@ -269,7 +271,7 @@
     min-width: var(--app-selector-panel-min-width, 184px) !important;
   }
 
-  @media (max-width: 760px) {
+  @include ui.mobile {
     .popup-mobile-filter-panel .popup-filter-option,
     .popup-mobile-filter-panel .activities-view-option,
     .activities-mobile-filter-panel .popup-filter-option,

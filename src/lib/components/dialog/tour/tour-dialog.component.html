@@ -1,17 +1,18 @@
-@if (!model().loading && (model().noGuide || model().loadError || frame())) {
+@let guide = model();
+@if (guide.open && !guide.loading && (guide.noGuide || guide.loadError || frame())) {
 <div class="explanation-guide-overlay" role="dialog" [attr.aria-label]="heading()"
-  [style.visibility]="hasPresented() || positionReady() || waitingForAnimation() || model().noGuide || model().loadError ? null : 'hidden'">
-  @if (model().noGuide || model().loadError) {
+  [style.visibility]="hasPresented() || positionReady() || waitingForAnimation() || guide.noGuide || guide.loadError ? null : 'hidden'">
+  @if (guide.noGuide || guide.loadError) {
     <div class="explanation-guide-overlay__shade" (pointerdown)="$event.stopPropagation()" (click)="closeFromShade($event)"></div>
-    <section class="explanation-guide-overlay__card explanation-guide-overlay__card--center" [class.explanation-guide-overlay__card--message]="model().noGuide" (pointerdown)="$event.stopPropagation()">
+    <section class="explanation-guide-overlay__card explanation-guide-overlay__card--center" [class.explanation-guide-overlay__card--message]="guide.noGuide" (pointerdown)="$event.stopPropagation()">
       <header class="explanation-guide-overlay__header">
-        <h3>{{ model().noGuide ? model().labels.heading : model().labels.errorTitle }}</h3>
-        <button type="button" class="explanation-guide-overlay__close" (click)="actions().close()" [attr.aria-label]="model().labels.close"><mat-icon>close</mat-icon></button>
+        <h3>{{ guide.noGuide ? guide.labels.heading : guide.labels.errorTitle }}</h3>
+        <button type="button" class="explanation-guide-overlay__close" (click)="actions().close()" [attr.aria-label]="guide.labels.close"><mat-icon>close</mat-icon></button>
       </header>
-      @if (model().noGuide) {
-        <p>{{ model().labels.empty }}</p>
+      @if (guide.noGuide) {
+        <p>{{ guide.labels.empty }}</p>
       } @else {
-        <p>{{ model().labels.errorBody }}</p>
+        <p>{{ guide.labels.errorBody }}</p>
       }
     </section>
   } @else if (frame(); as focus) {
@@ -34,10 +35,10 @@
 <ng-template #tourContent>
   <header class="explanation-guide-overlay__header">
     <span class="explanation-guide-overlay__progress">{{ progress() }}</span>
-    <button type="button" class="explanation-guide-overlay__close" (click)="actions().close()" [attr.aria-label]="model().labels.close"><mat-icon>close</mat-icon></button>
+    <button type="button" class="explanation-guide-overlay__close" (click)="actions().close()" [attr.aria-label]="guide.labels.close"><mat-icon>close</mat-icon></button>
   </header>
-  <h3>{{ guideSection()?.title || title() }}</h3>
-  @if (guideSection(); as section) {
+  <h3>{{ title() }}</h3>
+  @if (currentSection(); as section) {
     <div class="explanation-guide-overlay__body" [innerHTML]="section.contentHtml"></div>
   } @else {
     <p>{{ body() }}</p>
@@ -47,7 +48,7 @@
       style="--app-menu-action-flex: 1 1 0; --app-menu-action-min-width: 0; --app-menu-action-padding: 0 0.25rem"
       [model]="{ actionSizing: 'fill' }" [items]="previousItems()"
       (itemSelect)="onNavigationSelect($event)"></app-menu>
-    <app-menu class="explanation-guide-overlay__step-picker" kind="select" panelAlign="auto" [title]="model().labels.heading"
+    <app-menu class="explanation-guide-overlay__step-picker" kind="select" panelAlign="auto" [title]="guide.labels.heading"
       style="display: block; width: 100%; min-width: 0"
       [trigger]="stepPickerTrigger()" [model]="stepPickerModel()" [closeOnSelect]="true"
       (itemSelect)="onStepSelect($event)"></app-menu>

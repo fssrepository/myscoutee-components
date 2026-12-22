@@ -22,6 +22,20 @@ describe('DeploymentBrandComponent', () => {
     TestBed.resetTestingModule();
   });
 
+  it('updates both the visible name and accessible label from the live deployment', () => {
+    const fixture = TestBed.createComponent(DeploymentBrandComponent);
+    fixture.detectChanges();
+    branding.set({ ...brand(-1), productName: 'Another workspace', logoUrl: '' });
+    fixture.detectChanges();
+    const rendered = fixture.nativeElement.querySelector('.deployment-brand');
+    expect(rendered.textContent.trim()).toBe('Another workspace');
+    expect(rendered.getAttribute('aria-label')).toBe('Another workspace');
+    expect(rendered.querySelector('img')).toBeNull();
+    fixture.componentRef.setInput('ariaLabel', 'Workspace home');
+    fixture.detectChanges();
+    expect(rendered.getAttribute('aria-label')).toBe('Workspace home');
+  });
+
   it('replaces index zero by default while retaining the full accessible name', () => {
     const fixture = TestBed.createComponent(DeploymentBrandComponent);
     fixture.detectChanges();

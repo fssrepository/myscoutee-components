@@ -1,29 +1,24 @@
-import { buildCardMenuItems } from '@fssrepository/myscoutee-components/core';
-import { I18nPipe } from '@fssrepository/myscoutee-components/foundation';
-import { inject as injectImageUrls } from '@angular/core';
-import { UI_IMAGE_URLS } from '@fssrepository/myscoutee-components/core';
 import { CommonModule } from '@angular/common';
-import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, EventEmitter, inject, Input, OnChanges, Output } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
-
-import { LazyBgImageDirective } from '@fssrepository/myscoutee-components/core';
+import { I18nPipe } from '@fssrepository/myscoutee-components/foundation';
 import {
   AppMenuTriggerComponent,
-  type AppMenuItem,
-  type AppMenuTrigger
-} from '@fssrepository/myscoutee-components/core';
-import { IndicatorComponent } from '@fssrepository/myscoutee-components/core';
-import {
+  IndicatorComponent,
+  LazyBgImageDirective,
+  UI_IMAGE_URLS,
+  resolveCardMenu,
   type CardBadgeConfig,
   type ImageCardData,
-  type ImageCardFrame,
-  type ImageCardLayout,
-  type ImageCardMediaFit,
   type ImageCardMediaAction,
   type ImageCardMediaActionEvent,
   type ImageCardMediaActionPosition,
   type ImageCardStatusChip
 } from '@fssrepository/myscoutee-components/core';
+
+const ACTION_POSITIONS: readonly ImageCardMediaActionPosition[] = [
+  'top-left', 'top-right', 'bottom-left', 'bottom-right'
+];
 
 @Component({
   selector: 'app-image-card',
@@ -33,126 +28,64 @@ import {
   styleUrl: './image-card.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush
 })
-export class ImageCardComponent {
-  private readonly imageUrls = injectImageUrls(UI_IMAGE_URLS);
-  protected readonly mediaActionPositions: readonly ImageCardMediaActionPosition[] = [
-    'top-left',
-    'top-right',
-    'bottom-left',
-    'bottom-right'
-  ];
-
-  @Input() card: ImageCardData | null = null;
-  @Input() imageUrl = '';
-  @Input() title = '';
-  @Input() subtitle = '';
-  @Input() detail = '';
-  @Input() label: string | null = null;
-  @Input() placeholder = '';
-  @Input() mediaActions: readonly ImageCardMediaAction[] | null = null;
-  @Input() menuId: string | null = null;
-  @Input() menuTitle: string | null = null;
-  @Input() sharedMenuTrigger: AppMenuTrigger | null = null;
-  @Input() sharedMenuItems: readonly AppMenuItem<string, unknown>[] | null = null;
-  @Input() sharedMenuContext: Record<string, unknown> | null = null;
-
+export class ImageCardComponent implements OnChanges {
+  private readonly imageUrls = inject(UI_IMAGE_URLS);
+  @Input({ required: true }) card!: ImageCardData;
   @Output() readonly mediaAction = new EventEmitter<ImageCardMediaActionEvent>();
 
-  protected rootClassList(): string[] {
+  protected imageUrl = '';
+  protected controls: ReturnType<ImageCardComponent['mediaControls']> = [];
+  protected classes: string[] = [];
+  protected data!: ImageCardData;
+  protected chipClasses: string[] = [];
+  protected badgeClasses: string[] = [];
+
+  ngOnChanges(): void {
+    const card = this.card;
+    this.imageUrl = this.imageUrls.variantUrl(card.imageUrl?.trim() ?? '', 'medium');
+    this.data = {
+      ...card,
+      title: card.title.trim(),
+      subtitle: card.subtitle?.trim(),
+      detail: card.detail?.trim(),
+      label: card.label?.trim(),
+      placeholderLabel: card.placeholderLabel?.trim(),
+      placeholderIcon: card.placeholderIcon?.trim() ?? 'image_not_supported',
+      aspectRatio: card.aspectRatio?.trim() || null
+    };
+    this.chipClasses = card.statusChip ? this.statusChipClassList(card.statusChip) : [];
+    this.badgeClasses = card.badge ? this.badgeClassList(card.badge) : [];
+    this.controls = this.mediaControls(card);
+    this.classes = this.rootClassList(card);
+  }
+
+  private mediaControls({ mediaActions = [], menu }: ImageCardData) {
+    const activeMenu = resolveCardMenu(menu);
+    if (!activeMenu && !mediaActions.length) return [];
+    return ACTION_POSITIONS.map(position => ({
+      position,
+      actions: mediaActions.filter(action => (action.position ?? 'top-right') === position)
+        .map(action => ({ action, icon: this.mediaActionIcon(action), classes: this.mediaActionClassList(action) })),
+      menu: (menu?.position ?? 'top-right') === position ? activeMenu : null
+    })).filter(group => group.actions.length || group.menu);
+  }
+
+  private rootClassList(card: ImageCardData): string[] {
     const classes = [
       'experience-item-card',
       'ui-image-card',
-      `ui-image-card--layout-${this.resolvedLayout()}`,
-      `ui-image-card--frame-${this.resolvedFrame()}`,
-      `ui-image-card--media-fit-${this.resolvedMediaFit()}`
+      `ui-image-card--layout-${card.layout ?? 'stacked'}`,
+      `ui-image-card--frame-${card.frame ?? 'fluid'}`,
+      `ui-image-card--media-fit-${card.mediaFit ?? 'cover'}`
     ];
-    const toneClass = `${this.card?.toneClass ?? ''}`.trim();
-    if (toneClass) {
-      classes.push(...toneClass.split(/\s+/));
-    }
-    if (this.hasBottomRightControls()) {
-      classes.push('ui-image-card--with-bottom-right-controls');
-    }
-    if (this.hasPositionControls('top-right')) {
-      classes.push('ui-image-card--with-top-right-controls');
+    const toneClass = card.toneClass?.trim();
+    if (toneClass) classes.push(...toneClass.split(/\s+/));
+    for (const { position } of this.controls) {
+      if (position === 'top-right' || position === 'bottom-right') {
+        classes.push(`ui-image-card--with-${position}-controls`);
+      }
     }
     return classes;
-  }
-
-  protected resolvedLayout(): ImageCardLayout {
-    return this.card?.layout ?? 'stacked';
-  }
-
-  protected resolvedFrame(): ImageCardFrame {
-    return this.card?.frame ?? 'fluid';
-  }
-
-  protected resolvedMediaFit(): ImageCardMediaFit {
-    return this.card?.mediaFit ?? 'cover';
-  }
-
-  protected resolvedImageUrl(): string {
-    return this.imageUrls.variantUrl(
-      `${this.card?.imageUrl ?? this.card?.singleImageUrls?.[0] ?? this.imageUrl ?? ''}`.trim(),
-      'medium'
-    );
-  }
-
-  protected resolvedAspectRatio(): string | null {
-    const aspectRatio = `${this.card?.aspectRatio ?? ''}`.trim();
-    return aspectRatio || null;
-  }
-
-  protected resolvedTitle(): string {
-    return `${this.card?.title ?? this.title ?? ''}`.trim();
-  }
-
-  protected resolvedSubtitle(): string {
-    return `${this.card?.subtitle ?? this.subtitle ?? ''}`.trim();
-  }
-
-  protected resolvedDetail(): string {
-    return `${this.card?.detail ?? this.detail ?? ''}`.trim();
-  }
-
-  protected resolvedLabel(): string {
-    return `${this.label ?? ''}`.trim();
-  }
-
-  protected resolvedPlaceholderLabel(): string {
-    return `${this.card?.placeholderLabel ?? this.placeholder ?? ''}`.trim();
-  }
-
-  protected resolvedPlaceholderIcon(): string {
-    return `${this.card?.placeholderIcon ?? 'image_not_supported'}`.trim();
-  }
-
-  protected resolvedStatusChip(): ImageCardStatusChip | null {
-    return this.card?.statusChip ?? null;
-  }
-
-  protected resolvedBadge(): CardBadgeConfig | null {
-    return this.card?.badge ?? null;
-  }
-
-  protected resolvedMediaActions(): readonly ImageCardMediaAction[] {
-    return this.mediaActions ?? this.card?.mediaActions ?? [];
-  }
-
-  protected mediaActionsFor(position: ImageCardMediaActionPosition): readonly ImageCardMediaAction[] {
-    return this.resolvedMediaActions().filter(action => (action.position ?? 'top-right') === position);
-  }
-
-  protected hasPositionControls(position: ImageCardMediaActionPosition): boolean {
-    return this.mediaActionsFor(position).length > 0 || this.hasMenuAt(position);
-  }
-
-  protected hasMenuAt(position: ImageCardMediaActionPosition): boolean {
-    return this.hasMenuActions() && position === (this.card?.imageMenuPosition ?? 'top-right');
-  }
-
-  protected hasBottomRightControls(): boolean {
-    return this.hasPositionControls('bottom-right');
   }
 
   protected mediaActionIcon(action: ImageCardMediaAction): string {
@@ -213,49 +146,8 @@ export class ImageCardComponent {
   protected onMediaAction(action: ImageCardMediaAction, event: Event): void {
     event.preventDefault();
     event.stopPropagation();
-    if (!this.card || action.disabled) {
-      return;
-    }
-    this.mediaAction.emit({
-      id: this.card.id,
-      action,
-      card: this.card,
-      sourceEvent: event
-    });
+    if (action.disabled) return;
+    const card = this.card;
+    this.mediaAction.emit({ id: card.id, action, card, sourceEvent: event });
   }
-
-  protected sharedMenuId(): string {
-    return `${this.menuId ?? `image-card-actions-${this.card?.id ?? 'unknown'}`}`.trim();
-  }
-
-  protected sharedMenuTitle(): string | null {
-    const title = `${this.menuTitle ?? this.card?.menuTitle ?? this.card?.title ?? ''}`.trim();
-    return title || null;
-  }
-
-  protected resolvedSharedMenuTrigger(): AppMenuTrigger {
-    const counter = Math.max(0, Math.trunc(Number(this.card?.menuBadgeCount) || 0));
-    return this.sharedMenuTrigger ?? {
-      icon: 'more_vert',
-      closeIcon: 'close',
-      hideLabel: true,
-      layout: 'icon',
-      palette: 'default',
-      counter: counter > 0 ? { value: counter, max: 99 } : null,
-      ariaLabel: 'menu.open.aria'
-    };
-  }
-
-  protected resolvedSharedMenuItems(): readonly AppMenuItem<string, unknown>[] {
-    if (this.sharedMenuItems?.length) return this.sharedMenuItems;
-    return buildCardMenuItems(this.card, this.sharedMenuContext, 'tinted', 'default');
-  }
-
-  private hasMenuActions(): boolean {
-    if (this.sharedMenuItems?.length) {
-      return true;
-    }
-    return (this.card?.menuActions?.length ?? 0) > 0;
-  }
-
 }

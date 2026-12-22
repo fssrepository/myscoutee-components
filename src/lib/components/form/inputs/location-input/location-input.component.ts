@@ -1,6 +1,6 @@
 import { UI_TRANSLATIONS } from '@fssrepository/myscoutee-components/foundation';
 import { CommonModule } from '@angular/common';
-import { ChangeDetectionStrategy, Component, forwardRef, Input, inject } from '@angular/core';
+import { ChangeDetectionStrategy, ChangeDetectorRef, Component, forwardRef, Input, inject } from '@angular/core';
 import { ControlValueAccessor, FormsModule, NG_VALUE_ACCESSOR } from '@angular/forms';
 
 import { AppMenuComponent, type AppMenuItem } from '../../../menu/index';
@@ -14,7 +14,6 @@ export interface LocationInputConfig {
   required?: LocationInputLiveValue<boolean | null | undefined>;
   routeStops?: LocationInputLiveValue<readonly string[] | null | undefined>;
   mapMode?: LocationInputLiveValue<LocationInputMapMode | null | undefined>;
-  mapLabel?: LocationInputLiveValue<string | null | undefined>;
   mapAriaLabel?: LocationInputLiveValue<string | null | undefined>;
 }
 
@@ -40,14 +39,24 @@ export class LocationInputComponent implements ControlValueAccessor {
   @Input() readOnly = false;
   @Input() disabled = false;
 
+  private mapAction?: {
+    stops: string[];
+    mode: LocationInputMapMode;
+    ariaLabel: string;
+    disabled: boolean;
+    items: readonly AppMenuItem<string>[];
+  };
+
   protected value = '';
 
-  private controlDisabled = false;
+  private readonly cdr = inject(ChangeDetectorRef);
+  protected controlDisabled = false;
   private onValueChange: (value: string) => void = () => undefined;
   private onTouched: () => void = () => undefined;
 
   writeValue(value: unknown): void {
     this.value = this.toText(value);
+    this.cdr.markForCheck();
   }
 
   registerOnChange(fn: (value: string) => void): void {
@@ -60,26 +69,20 @@ export class LocationInputComponent implements ControlValueAccessor {
 
   setDisabledState(isDisabled: boolean): void {
     this.controlDisabled = isDisabled;
+    this.cdr.markForCheck();
   }
 
-  protected label(): string {
-    return this.toText(this.resolveConfigValue(this.config.label)) || this.i18n.translate('location');
-  }
-
-  protected placeholder(): string {
-    return this.toText(this.resolveConfigValue(this.config.placeholder));
-  }
-
-  protected required(): boolean {
-    return this.resolveConfigValue(this.config.required) === true;
+  protected locationView() {
+    return {
+      label: this.toText(this.resolveConfigValue(this.config.label)) || this.i18n.translate('location'),
+      required: this.resolveConfigValue(this.config.required) === true,
+      placeholder: this.toText(this.resolveConfigValue(this.config.placeholder)),
+      items: this.mapMenuItems()
+    };
   }
 
   protected inputDisabled(): boolean {
     return this.readOnly || this.disabled || this.controlDisabled;
-  }
-
-  protected actionDisabled(): boolean {
-    return this.disabled || this.controlDisabled;
   }
 
   protected updateValue(value: unknown): void {
@@ -95,35 +98,33 @@ export class LocationInputComponent implements ControlValueAccessor {
     this.onTouched();
   }
 
-  protected mapMenuItems(): readonly AppMenuItem<string>[] {
-    const href = this.mapsUrl();
-    return [{
+  private mapMenuItems(): readonly AppMenuItem<string>[] {
+    const stops = this.mapStops();
+    const mode = stops.length ? this.resolveMapMode() : 'auto';
+    const ariaLabel = this.toText(this.resolveConfigValue(this.config.mapAriaLabel)) || 'Open location on map';
+    const disabled = this.disabled || this.controlDisabled || !stops.length;
+    const previous = this.mapAction;
+    // Live providers may change their stops in place or return a new array on each read.
+    if (previous && previous.mode === mode && previous.ariaLabel === ariaLabel && previous.disabled === disabled
+      && previous.stops.length === stops.length && stops.every((stop, index) => stop === previous.stops[index])) {
+      return previous.items;
+    }
+    const items: readonly AppMenuItem<string>[] = [{
       id: 'location-map',
-      icon: this.mapIcon(),
+      icon: stops.length > 1 ? 'route' : 'location_on',
       layout: 'action',
       palette: 'orange',
-      ariaLabel: this.mapAriaLabel(),
-      href: href || undefined,
+      ariaLabel,
+      href: stops.length ? this.mapsUrl(stops, mode) : undefined,
       target: '_blank',
       rel: 'noopener,noreferrer',
-      disabled: this.actionDisabled() || !href
+      disabled
     }];
+    this.mapAction = { stops, mode, ariaLabel, disabled, items };
+    return items;
   }
 
-  private mapIcon(): string {
-    return this.mapStops().length > 1 ? 'route' : 'location_on';
-  }
-
-  private mapAriaLabel(): string {
-    return this.toText(this.resolveConfigValue(this.config.mapAriaLabel)) || 'Open location on map';
-  }
-
-  private mapsUrl(): string {
-    const stops = this.mapStops();
-    if (stops.length === 0) {
-      return '';
-    }
-    const requestedMode = this.resolveMapMode();
+  private mapsUrl(stops: string[], requestedMode: LocationInputMapMode): string {
     const mode = requestedMode === 'auto'
       ? (stops.length > 1 ? 'directions' : 'search')
       : requestedMode;
@@ -141,18 +142,17 @@ export class LocationInputComponent implements ControlValueAccessor {
   }
 
   private mapStops(): string[] {
-    const configuredStops = this.normalizeStops(this.resolveConfigValue(this.config.routeStops));
-    const stops = configuredStops.length > 0 ? configuredStops : [this.value];
-    return Array.from(new Set(this.normalizeStops(stops)));
-  }
-
-  private normalizeStops(value: readonly unknown[] | null | undefined): string[] {
-    if (!Array.isArray(value)) {
-      return [];
+    const configured = this.resolveConfigValue(this.config.routeStops);
+    if (Array.isArray(configured) && configured.length) {
+      const stops = new Set<string>();
+      for (const value of configured) {
+        const stop = this.toText(value).trim();
+        if (stop) stops.add(stop);
+      }
+      if (stops.size) return Array.from(stops);
     }
-    return value
-      .map(item => this.toText(item).trim())
-      .filter(item => item.length > 0);
+    const value = this.value.trim();
+    return value ? [value] : [];
   }
 
   private resolveMapMode(): LocationInputMapMode {

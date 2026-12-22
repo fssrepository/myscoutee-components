@@ -2,8 +2,9 @@ import {
   AfterViewInit, ChangeDetectorRef, Directive, ElementRef, EventEmitter, HostBinding,
   Input, OnChanges, OnDestroy, Output, SimpleChanges, ViewChild, inject
 } from '@angular/core';
+import { AppMenuDispatcher, UI_IMAGE_URLS } from '@fssrepository/myscoutee-components/core';
 import type {
-  CardBadgeConfig, CardBadgeLayout, CardImageSlide, CardMenuRequestEvent, CardMenuTriggerRect,
+  CardBadgeLayout, CardImageSlide, CardMenuRequestEvent,
   CardProfileViewData, PairCardData, SingleCardData
 } from '@fssrepository/myscoutee-components/core';
 
@@ -26,7 +27,13 @@ export abstract class RateCardBase<TCard extends SingleCardData | PairCardData>
   @Output() readonly detailClick = new EventEmitter<CardProfileViewData>();
 
   protected transientBadgeBlink = false;
-  protected badgeMenuOpen = false;
+  protected readonly activeMenu = inject(AppMenuDispatcher).activeMenu;
+  private readonly imageUrls = inject(UI_IMAGE_URLS);
+  protected interactive = true;
+  protected badgeInteractive = true;
+  protected badgeClasses: Record<string, boolean> = {};
+  protected guideImageSwitch = true;
+  protected abstract prepareCardView(): void;
   protected fullscreenCardWidth: string | null = null;
   protected fullscreenCardHeight: string | null = null;
   protected abstract readonly defaultBadgeLayout: CardBadgeLayout;
@@ -41,14 +48,10 @@ export abstract class RateCardBase<TCard extends SingleCardData | PairCardData>
   }
 
   @HostBinding('attr.data-card-presentation')
-  protected get hostPresentationAttr(): string {
-    return this.resolvedPresentation();
-  }
+  protected presentation: 'list' | 'fullscreen' = 'list';
 
   @HostBinding('style.height')
-  protected get hostHeight(): string | null {
-    return this.resolvedPresentation() === 'fullscreen' ? '100%' : null;
-  }
+  protected hostHeight: string | null = null;
 
   ngAfterViewInit(): void {
     this.bindFullscreenObserver();
@@ -60,7 +63,22 @@ export abstract class RateCardBase<TCard extends SingleCardData | PairCardData>
       return;
     }
 
-    const rowId = this.card?.rowId ?? '';
+    const card = this.card;
+    this.presentation = card?.presentation ?? 'list';
+    this.hostHeight = this.presentation === 'fullscreen' ? '100%' : null;
+    this.interactive = this.presentation === 'list' || card?.state === 'active';
+    this.guideImageSwitch = card?.guideImageSwitch !== true || card.state === 'active';
+    const badge = card?.badge;
+    this.badgeInteractive = badge?.action !== 'none';
+    const layout = badge?.layout ?? this.defaultBadgeLayout;
+    this.badgeClasses = {
+      'activities-rate-score-badge-floating': layout === 'floating' || layout === 'pair-overlap',
+      'activities-rate-score-badge-between': layout === 'between' || layout === 'pair-overlap',
+      'activities-rate-score-badge-floating-pair-overlap': layout === 'pair-overlap',
+      'is-pending': !!badge?.pending,
+      'is-disabled': !!badge?.disabled
+    };
+    const rowId = card?.rowId ?? '';
     const badgeLabel = this.card?.badge?.label ?? '';
 
     if (rowId !== this.previousRowId) {
@@ -71,63 +89,21 @@ export abstract class RateCardBase<TCard extends SingleCardData | PairCardData>
       this.startTransientBadgeBlink();
     }
 
+    this.prepareCardView();
     this.previousRowId = rowId;
     this.previousBadgeLabel = badgeLabel;
     this.scheduleFullscreenLayoutSync();
   }
 
-  protected trackBySlide(index: number, slide: CardImageSlide): string {
-    return `${index}:${slide.imageUrl}`;
+  protected clampIndex(index: number, slideCount: number): number {
+    return slideCount <= 1 ? 0 : Math.max(0, Math.min(index, slideCount - 1));
   }
 
-  protected resolvedPresentation(): 'list' | 'fullscreen' {
-    return this.card?.presentation ?? 'list';
-  }
-
-  protected resolvedState(): 'default' | 'active' | 'leaving' {
-    return this.card?.state ?? 'default';
-  }
-
-  protected resolvedStackClasses(): readonly string[] {
-    return this.card?.stackClasses ?? [];
-  }
-
-  protected isInteractive(): boolean {
-    return this.resolvedPresentation() === 'list' || this.resolvedState() === 'active';
-  }
-
-  protected isBadgeInteractive(): boolean {
-    return this.card?.badge?.interactive !== false;
-  }
-
-  protected usesFloatingBadge(): boolean {
-    const layout = this.card?.badge?.layout ?? this.defaultBadgeLayout;
-    return layout === 'floating' || layout === 'pair-overlap';
-  }
-
-  protected usesBetweenBadge(): boolean {
-    const layout = this.card?.badge?.layout ?? this.defaultBadgeLayout;
-    return layout === 'between' || layout === 'pair-overlap';
-  }
-
-  protected usesPairOverlapBadge(): boolean {
-    return (this.card?.badge?.layout ?? this.defaultBadgeLayout) === 'pair-overlap';
-  }
-
-  protected isBadgeBlinking(): boolean {
-    return !!this.card?.badge?.blink || this.transientBadgeBlink;
-  }
-
-  protected badgeClassList(badge: CardBadgeConfig, interactive: boolean): Record<string, boolean> {
-    return {
-      'activities-rate-score-badge-floating': this.usesFloatingBadge(),
-      'activities-rate-score-badge-between': this.usesBetweenBadge(),
-      'activities-rate-score-badge-floating-pair-overlap': this.usesPairOverlapBadge(),
-      'is-active': !!badge.active || (interactive && this.badgeMenuOpen),
-      'is-pending': !!badge.pending,
-      'is-disabled': !!badge.disabled,
-      'is-blink': this.isBadgeBlinking()
-    };
+  protected prepareSlide(slides: readonly CardImageSlide[], index: number) {
+    const activeIndex = this.clampIndex(index, slides.length);
+    const slide = slides[activeIndex] ?? slides[0] ?? null;
+    const imageUrl = this.imageUrls.variantUrl(slide?.imageUrl, this.presentation === 'fullscreen' ? 'large' : 'medium');
+    return { activeIndex, slide, imageUrl };
   }
 
   protected onBadgePointerDown(event: Event): void {
@@ -139,21 +115,16 @@ export abstract class RateCardBase<TCard extends SingleCardData | PairCardData>
     event.stopPropagation();
     const card = this.card;
     const badge = card?.badge;
-    if (!this.isBadgeInteractive() || badge?.disabled || !card?.rowId || !badge) {
+    if (!this.badgeInteractive || badge?.disabled || !card?.rowId || !badge) {
       return;
     }
-    if (badge.menuRequest === true) {
-      const trigger = event.currentTarget as HTMLElement | null;
-      this.badgeMenuOpen = true;
-      this.cdr.markForCheck();
+    if (badge.action === 'menu') {
       this.menuRequest.emit({
         id: card.rowId,
         card,
         actions: [],
         badge,
-        triggerRect: this.resolveBadgeTriggerRect(trigger),
-        openUp: this.shouldOpenBadgeMenuUp(trigger),
-        closeTrigger: () => this.closeBadgeMenu()
+        triggerElement: event.currentTarget as HTMLElement
       });
       return;
     }
@@ -174,39 +145,6 @@ export abstract class RateCardBase<TCard extends SingleCardData | PairCardData>
 
   protected emitDetailClick(event: CardProfileViewData): void {
     this.detailClick.emit(event);
-  }
-
-  private closeBadgeMenu(): void {
-    if (!this.badgeMenuOpen) {
-      return;
-    }
-    this.badgeMenuOpen = false;
-    this.cdr.markForCheck();
-  }
-
-  private shouldOpenBadgeMenuUp(trigger: HTMLElement | null): boolean {
-    if (typeof window === 'undefined' || !trigger) {
-      return false;
-    }
-    const rect = trigger.getBoundingClientRect();
-    const viewportHeight = window.innerHeight || document.documentElement.clientHeight;
-    const estimatedMenuHeight = 128;
-    return viewportHeight - rect.bottom < estimatedMenuHeight && rect.top > viewportHeight - rect.bottom;
-  }
-
-  private resolveBadgeTriggerRect(trigger: HTMLElement | null): CardMenuTriggerRect | null {
-    if (typeof window === 'undefined' || !trigger) {
-      return null;
-    }
-    const rect = trigger.getBoundingClientRect();
-    return {
-      left: rect.left,
-      top: rect.top,
-      right: rect.right,
-      bottom: rect.bottom,
-      width: rect.width,
-      height: rect.height
-    };
   }
 
   private startTransientBadgeBlink(): void {
@@ -256,7 +194,7 @@ export abstract class RateCardBase<TCard extends SingleCardData | PairCardData>
   }
 
   protected scheduleFullscreenLayoutSync(): void {
-    if (this.resolvedPresentation() !== 'fullscreen') {
+    if (this.presentation !== 'fullscreen') {
       this.setFullscreenCardSize(null, null);
       return;
     }
@@ -269,7 +207,7 @@ export abstract class RateCardBase<TCard extends SingleCardData | PairCardData>
   }
 
   private updateFullscreenCardSize(): void {
-    if (this.resolvedPresentation() !== 'fullscreen') {
+    if (this.presentation !== 'fullscreen') {
       this.setFullscreenCardSize(null, null);
       return;
     }

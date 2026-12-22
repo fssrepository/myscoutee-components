@@ -1,12 +1,13 @@
 import { smartListPageBadgeLabel } from '../../smart-list-page.adapter';
 import { CommonModule } from '@angular/common';
-import { ChangeDetectionStrategy, Component, HostBinding, Input, TemplateRef, computed, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, HostBinding, Input, computed, signal } from '@angular/core';
 
 import {
   countSmartListCalendarOverlaps
 } from '../../smart-list-calendar.adapter';
 import type {
   ListQuery,
+  SmartListCalendarBadgeColors,
   SmartListCalendarConfig,
   SmartListCalendarCounter,
   SmartListCalendarDay,
@@ -17,16 +18,14 @@ import type {
   SmartListCalendarWeekPage,
   SmartListClassValue,
   SmartListFilters,
-  SmartListItemTemplateContext,
   SmartListTimelineConfig,
   SmartListTimelinePage,
-  SmartListTimelineSpan,
-  SmartListTimelineTick
+  SmartListTimelineSpan
 } from '../../smart-list.types';
 import type { CalendarCardModel } from './calendar-card.types';
 
 @Component({
-  selector: 'app-calendar-card, app-smart-list-page-card',
+  selector: 'app-smart-list-page-card',
   standalone: true,
   imports: [CommonModule],
   templateUrl: './calendar-card.component.html',
@@ -43,30 +42,12 @@ export class CalendarCardComponent<T, TFilters extends SmartListFilters = SmartL
     return this.model?.touching === true;
   }
 
-  protected readonly trackByCalendarPageKey = (
-    _index: number,
-    page: SmartListCalendarMonthPage<T> | SmartListCalendarWeekPage<T> | SmartListTimelinePage<T>
-  ): string => page.key;
-
-  protected readonly trackByCalendarMonthWeekKey = (_index: number, week: SmartListCalendarMonthWeek<T>): string =>
-    `${week.start.toISOString()}-${week.end.toISOString()}`;
-
-  protected readonly trackByCalendarDayKey = (_index: number, day: SmartListCalendarDay<T>): string => day.key;
-
-  protected readonly trackByCalendarSpanKey = (_index: number, span: SmartListCalendarMonthSpan<T>): string => span.key;
-
-  protected readonly trackByCalendarTimedBadge = (index: number, badge: SmartListCalendarTimedBadge<T>): unknown =>
-    `${index}:${badge.topPct}`;
-
-  protected readonly trackByTimelineTickKey = (_index: number, tick: SmartListTimelineTick): string => tick.key;
-
-  protected readonly trackByTimelineSpanKey = (_index: number, span: SmartListTimelineSpan<T>): string => span.key;
-
   protected readonly monthPages = computed(() => {
     const model = this.modelRef();
     if (model?.mode !== 'month') return [];
     return (model.pages as readonly SmartListCalendarMonthPage<T>[]).map(page => ({...page,
       weeks: page.weeks.map(week => ({...week,
+        key: `${week.start.toISOString()}-${week.end.toISOString()}`,
         days: week.days.map(day => ({...day, counter: this.counterView(this.monthCellCounter(day))})),
         spans: this.monthBadgeSpans(week).map(span => ({...span, ...this.badgeView(span.item)}))
       }))
@@ -76,13 +57,13 @@ export class CalendarCardComponent<T, TFilters extends SmartListFilters = SmartL
   protected readonly weekPages = computed(() => {
     const model = this.modelRef();
     if (model?.mode !== 'week') return [];
-    const counterVariant = this.isCounterCalendarVariant();
+    const counterVariant = model.variant === 'counter';
     return (model.pages as readonly SmartListCalendarWeekPage<T>[]).map(page => ({...page,
       days: page.days.map(day => ({...day,
         counter: counterVariant ? this.counterView(this.calendarDayCounter(day)) : null,
         hours: this.calendarWeekHours().map(hour => ({hour,
           counter: this.counterView(counterVariant
-            ? this.calendarCounterGranularity() === 'hour' ? this.calendarHourCounter(day, hour) : null
+            ? this.hourCounters() ? this.calendarHourCounter(day, hour) : null
             : this.hybridHourCounter(day, hour))
         })),
         badges: counterVariant ? [] : this.weekDayTimedBadges(day).map(badge => ({...badge, ...this.badgeView(badge.item)}))
@@ -91,54 +72,60 @@ export class CalendarCardComponent<T, TFilters extends SmartListFilters = SmartL
   });
 
   private counterView(counter: SmartListCalendarCounter | null) {
-    return counter ? {...counter, classes: this.calendarCounterClass(counter),
-      accentHue: this.calendarCounterSurface(counter)?.accentHue} : null;
+    if (!counter) return null;
+    const surface = counter.colorKey ? this.calendar()?.badgeColors?.palette[counter.colorKey] : null;
+    return { ...counter, classes: this.surfaceClass(surface) ?? counter.toneClass ?? null,
+      accentHue: surface?.accentHue };
   }
 
   private badgeView(item: T) {
-    return {label: this.calendarBadgeLabel(item), classes: this.calendarBadgeClasses(item),
-      accentHue: this.calendarBadgeSurface(item)?.accentHue};
+    const surface = this.calendarBadgeSurface(item);
+    return { label: this.calendarBadgeLabel(item), classes: this.surfaceClass(surface) ?? this.calendarBadgeToneClass(item),
+      accentHue: surface?.accentHue };
   }
 
-  protected timelinePages(): readonly SmartListTimelinePage<T>[] {
-    if (this.model?.mode !== 'timeline') {
-      return [];
-    }
-    return (this.model?.pages ?? []) as readonly SmartListTimelinePage<T>[];
+  private surfaceClass(surface: SmartListCalendarBadgeColors | null | undefined): string | null {
+    if (!surface) return null;
+    return surface.badgeTone ? `calendar-badge-color-${surface.badgeTone}`
+      : `ui-info-card--tone-${surface.surfaceTone ?? 'default'}`;
   }
 
-  protected isMonthMode(): boolean {
-    return this.model?.mode === 'month';
-  }
+  protected readonly timelineView = computed(() => {
+    const model = this.modelRef();
+    if (model?.mode !== 'timeline') return null;
+    const config = model.config as SmartListTimelineConfig<T, TFilters> | null;
+    const useTemplate = config?.useItemTemplate;
+    const use = typeof useTemplate === 'function' ? useTemplate(model.query) === true : useTemplate === true;
+    const template = use ? model.itemTemplate ?? null : null;
+    const interactive = config?.itemInteractive;
+    return {
+      template,
+      interactive: typeof interactive === 'function' ? interactive(model.query) === true : interactive ?? !use,
+      pages: (model.pages as readonly SmartListTimelinePage<T>[]).map(page => ({
+        ...page,
+        rows: Array.from({ length: Math.max(1, page.rowCount) }, (_, index) => index),
+        spans: page.spans.map((span, index) => ({
+          ...span, context: template ? model.itemContext?.(span.item, index) ?? null : null
+        }))
+      }))
+    };
+  });
 
-  protected isWeekMode(): boolean {
-    return this.model?.mode === 'week';
-  }
+  protected readonly calendarWeekdayLabels = computed(() =>
+    this.calendar()?.weekdayLabels ?? ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+  );
 
-  protected isCounterCalendarVariant(): boolean {
-    return this.model?.variant === 'counter';
-  }
+  protected readonly calendarWeekHours = computed(() => {
+    const start = this.calendarWeekStartHour();
+    const end = this.calendarWeekEndHour();
+    return Array.from({ length: end - start + 1 }, (_, index) => start + index);
+  });
 
-  protected calendarWeekdayLabels(): readonly string[] {
-    return this.calendar()?.weekdayLabels ?? ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-  }
+  protected readonly hourLabels = computed(() =>
+    this.calendarWeekHours().map(hour => `${String(hour).padStart(2, '0')}:00`)
+  );
 
-  protected calendarWeekHours(): number[] {
-    const startHour = this.calendarWeekStartHour();
-    const endHour = this.calendarWeekEndHour();
-    return Array.from(
-      { length: Math.max(0, endHour - startHour + 1) },
-      (_value, index) => startHour + index
-    );
-  }
-
-  protected weekHourLabel(hour: number): string {
-    return `${`${hour}`.padStart(2, '0')}:00`;
-  }
-
-  protected calendarCounterGranularity(): 'day' | 'hour' {
-    return this.calendar()?.counterGranularity ?? 'hour';
-  }
+  protected readonly hourCounters = computed(() => (this.calendar()?.counterGranularity ?? 'hour') === 'hour');
 
   protected readonly monthMinimumHeight = computed(() => {
     const limit = this.calendar()?.density?.monthMaxBadges;
@@ -146,7 +133,7 @@ export class CalendarCardComponent<T, TFilters extends SmartListFilters = SmartL
   });
 
   private monthCellCounter(day: SmartListCalendarDay<T>): SmartListCalendarCounter | null {
-    if (this.isCounterCalendarVariant()) return this.calendarDayCounter(day);
+    if (this.model?.variant === 'counter') return this.calendarDayCounter(day);
     const limit = this.calendar()?.density?.monthMaxBadges;
     if (limit == null) return null;
     const query = this.query();
@@ -167,7 +154,7 @@ export class CalendarCardComponent<T, TFilters extends SmartListFilters = SmartL
   }
 
   private monthBadgeSpans(week: SmartListCalendarMonthWeek<T>): SmartListCalendarMonthSpan<T>[] {
-    if (this.isCounterCalendarVariant()) return [];
+    if (this.model?.variant === 'counter') return [];
     if (this.calendar()?.density?.monthMaxBadges == null) return week.spans;
     const dense = week.days.map(day => !!this.monthCellCounter(day));
     const result: SmartListCalendarMonthSpan<T>[] = [];
@@ -325,22 +312,6 @@ export class CalendarCardComponent<T, TFilters extends SmartListFilters = SmartL
     return key == null ? null : colors?.palette[key] ?? null;
   }
 
-  protected calendarBadgeClasses(item: T): SmartListClassValue {
-    const surface = this.calendarBadgeSurface(item);
-    return surface?.badgeTone ? `calendar-badge-color-${surface.badgeTone}`
-      : surface ? `ui-info-card--tone-${surface.surfaceTone ?? 'default'}` : this.calendarBadgeToneClass(item);
-  }
-
-  protected calendarCounterClass(counter: SmartListCalendarCounter | null): SmartListClassValue {
-    const surface = this.calendarCounterSurface(counter);
-    return surface?.badgeTone ? `calendar-badge-color-${surface.badgeTone}`
-      : surface ? `ui-info-card--tone-${surface.surfaceTone ?? 'default'}` : counter?.toneClass ?? null;
-  }
-
-  private calendarCounterSurface(counter: SmartListCalendarCounter | null) {
-    return counter?.colorKey ? this.calendar()?.badgeColors?.palette[counter.colorKey] ?? null : null;
-  }
-
   protected selectCalendarDay(day: SmartListCalendarDay<T>, sourceEvent?: Event): void {
     sourceEvent?.preventDefault();
     sourceEvent?.stopPropagation();
@@ -368,7 +339,7 @@ export class CalendarCardComponent<T, TFilters extends SmartListFilters = SmartL
   }
 
   protected selectTimelineSpan(span: SmartListTimelineSpan<T>, sourceEvent?: Event): void {
-    if (!this.timelineItemInteractive()) {
+    if (!this.timelineView()?.interactive) {
       return;
     }
     sourceEvent?.preventDefault();
@@ -380,54 +351,10 @@ export class CalendarCardComponent<T, TFilters extends SmartListFilters = SmartL
   }
 
   protected onTimelineSpanKeydown(span: SmartListTimelineSpan<T>, event: KeyboardEvent): void {
-    if (!this.timelineItemInteractive()) {
-      return;
-    }
     if (event.key !== 'Enter' && event.key !== ' ') {
       return;
     }
     this.selectTimelineSpan(span, event);
-  }
-
-  protected timelineRows(page: SmartListTimelinePage<T>): number[] {
-    return Array.from({ length: Math.max(1, page.rowCount) }, (_item, index) => index);
-  }
-
-  protected timelineItemContext(
-    span: SmartListTimelineSpan<T>,
-    index: number
-  ): SmartListItemTemplateContext<T, TFilters> | null {
-    return this.model?.itemContext?.(span.item, index) ?? null;
-  }
-
-  protected timelineItemTemplate(): TemplateRef<SmartListItemTemplateContext<T, TFilters>> | null {
-    if (!this.shouldUseTimelineItemTemplate()) {
-      return null;
-    }
-    return this.model?.itemTemplate ?? null;
-  }
-
-  protected timelineItemInteractive(): boolean {
-    const config = this.timeline();
-    const query = this.query();
-    const value = config?.itemInteractive;
-    if (typeof value === 'function' && query) {
-      return value(query) === true;
-    }
-    if (typeof value === 'boolean') {
-      return value;
-    }
-    return !this.shouldUseTimelineItemTemplate();
-  }
-
-  private shouldUseTimelineItemTemplate(): boolean {
-    const config = this.timeline();
-    const query = this.query();
-    const value = config?.useItemTemplate;
-    if (typeof value === 'function' && query) {
-      return value(query) === true;
-    }
-    return value === true;
   }
 
   private calendarWeekStartHour(): number {
@@ -444,10 +371,6 @@ export class CalendarCardComponent<T, TFilters extends SmartListFilters = SmartL
 
   private calendar(): SmartListCalendarConfig<T, TFilters> | null {
     return (this.model?.config ?? null) as SmartListCalendarConfig<T, TFilters> | null;
-  }
-
-  private timeline(): SmartListTimelineConfig<T, TFilters> | null {
-    return (this.model?.config ?? null) as SmartListTimelineConfig<T, TFilters> | null;
   }
 
   private query(): ListQuery<TFilters> | null {

@@ -169,7 +169,6 @@ export interface AppMenuItemProgress {
   state: AppMenuLiveValue<IndicatorState | null | undefined>;
   tone?: AppMenuLiveValue<IndicatorTone | null | undefined>;
   shape?: IndicatorShape;
-  perimeter?: AppMenuLiveValue<number | null | undefined>;
   durationMs?: AppMenuLiveValue<number | null | undefined>;
 }
 
@@ -188,7 +187,12 @@ export interface AppMenuImageStackItem {
   imageFallback?: AppMenuLiveValue<string | null | undefined>;
 }
 
-export interface AppMenuItem<TId extends string = string, TContext = unknown> {
+export interface AppMenuContent<TId extends string = string, TContext = unknown> {
+  items?: readonly AppMenuItem<TId, TContext>[];
+  model?: AppMenuModel<TId, TContext> | null;
+}
+
+export interface AppMenuItem<TId extends string = string, TContext = unknown> extends AppMenuContent<TId, TContext> {
   trailingIcon?: string | null;
   /** Stable guide target when the action ID contains a row identity. */
   guideId?: string;
@@ -238,9 +242,6 @@ export interface AppMenuItem<TId extends string = string, TContext = unknown> {
   progress?: AppMenuItemProgress | null;
   segments?: readonly AppMenuSegment[];
   span?: AppMenuLiveValue<number | null | undefined>;
-  items?: readonly AppMenuItem<TId, TContext>[];
-  model?: AppMenuModel<TId, TContext> | null;
-  groups?: readonly AppMenuGroup<TId, TContext>[];
   filterable?: boolean;
   headerActions?: readonly AppMenuItem<TId, TContext>[];
 }
@@ -273,7 +274,6 @@ export interface AppMenuModel<TId extends string = string, TContext = unknown> {
   valueKey?: AppMenuValueKey | null;
   maxSelected?: number | null;
   groups?: readonly AppMenuGroup<TId, TContext>[];
-  nodes?: readonly AppMenuGroup<TId, TContext>[];
 }
 
 export interface AppMenuItemSelectEvent<TId extends string = string, TContext = unknown> {
@@ -296,24 +296,19 @@ export interface AppMenuAnchorRect {
   height: number;
 }
 
-export interface AppMenuDispatchConfig<TId extends string = string, TContext = unknown> {
+export interface AppMenuDispatchConfig<TId extends string = string, TContext = unknown> extends AppMenuContent<TId, TContext> {
   id: string;
   kind?: AppMenuKind;
   layout?: AppMenuLayout;
   title?: AppMenuLiveValue<string | null | undefined>;
   filterable?: boolean;
-  items?: readonly AppMenuItem<TId, TContext>[];
-  model?: AppMenuModel<TId, TContext> | null;
-  groups?: readonly AppMenuGroup<TId, TContext>[];
   value?: AppMenuValueMap<TId> | null;
   trigger?: AppMenuTrigger | null;
   context?: TContext;
   openUp?: boolean;
   panelAlign?: AppMenuPanelAlign;
   panelMode?: AppMenuPanelMode;
-  mobileBreakpointPx?: number;
   closeOnSelect?: boolean;
-  triggerRect?: AppMenuAnchorRect | null;
   onClose?: (() => void) | null;
 }
 
@@ -324,13 +319,11 @@ export interface AppMenuDispatchState<TId extends string = string, TContext = un
   filterable: boolean;
   items: readonly AppMenuItem<TId, TContext>[];
   model: AppMenuModel<TId, TContext> | null;
-  groups: readonly AppMenuGroup<TId, TContext>[];
   value: AppMenuValueMap<TId> | null;
   trigger: AppMenuTrigger | null;
   openUp: boolean;
   panelAlign: AppMenuPanelAlign;
   panelMode: AppMenuPanelMode;
-  mobileBreakpointPx: number;
   closeOnSelect: boolean;
   triggerElement: HTMLElement | null;
   triggerRect: AppMenuAnchorRect | null;

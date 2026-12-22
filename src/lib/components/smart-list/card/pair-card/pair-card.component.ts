@@ -1,6 +1,5 @@
+import { MOBILE_VIEWPORT_QUERY } from '@fssrepository/myscoutee-components/foundation';
 import { I18nPipe } from '@fssrepository/myscoutee-components/foundation';
-import { inject as injectImageUrls } from '@angular/core';
-import { UI_IMAGE_URLS } from '@fssrepository/myscoutee-components/core';
 import { CommonModule } from '@angular/common';
 import { ChangeDetectionStrategy, Component, Input, SimpleChanges } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
@@ -26,7 +25,6 @@ import { RateCardFrameDirective } from '../rate-card-frame.directive';
 })
 export class PairCardComponent extends RateCardBase<PairCardData> {
   protected readonly defaultBadgeLayout = 'between';
-  private readonly imageUrls = injectImageUrls(UI_IMAGE_URLS);
   private static readonly IMAGE_PULSE_DURATION_MS = 500;
   private static readonly FULLSCREEN_ASPECT_RATIO = 4 / 3;
   private static readonly SPLIT_DEFAULT_PERCENT = 50;
@@ -36,10 +34,11 @@ export class PairCardComponent extends RateCardBase<PairCardData> {
   private static lastCompactSplitPercent = PairCardComponent.SPLIT_DEFAULT_PERCENT;
 
   private readonly compactMedia = typeof globalThis.matchMedia === 'function'
-    ? globalThis.matchMedia('(max-width: 760px)') : null;
+    ? globalThis.matchMedia(MOBILE_VIEWPORT_QUERY) : null;
   private compactViewport = this.compactMedia?.matches ?? false;
   private readonly onCompactViewportChange = (event: MediaQueryListEvent): void => {
     this.compactViewport = event.matches;
+    this.updateSplitState();
     this.scheduleFullscreenLayoutSync();
     this.cdr.markForCheck();
   };
@@ -135,80 +134,36 @@ export class PairCardComponent extends RateCardBase<PairCardData> {
     this.stopSplitDrag();
   }
 
-  protected trackBySlot(_index: number, slot: PairCardSlot): string {
-    return slot.key;
+  protected slots: Array<PairCardSlot & {
+    imageLabel: string;
+    imageUrl: string;
+    activeIndex: number;
+    slide: CardImageSlide | null;
+  }> = [];
+  protected splitEnabled = false;
+  protected splitCss = '50%';
+
+  protected override prepareCardView(): void {
+    this.slots = (this.card?.slots ?? []).map(slot => ({
+      ...slot, imageLabel: `Select ${slot.label.toLowerCase()} profile image`,
+      ...this.prepareSlide(slot.slides, this.activeIndexByKey[slot.key] ?? 0)
+    }));
+    this.updateSplitState();
   }
 
-  protected resolvedSlots(): readonly PairCardSlot[] {
-    return this.card?.slots ?? [];
+  private updateSplitState(): void {
+    this.splitEnabled = this.presentation === 'fullscreen' && this.interactive && this.compactViewport;
+    this.splitCss = `${this.compactViewport ? this.splitPercent : PairCardComponent.SPLIT_DEFAULT_PERCENT}%`;
   }
 
-  protected isImageSwitchButtonTarget(imageIndex: number): boolean {
-    return imageIndex === 0 && (this.card?.guideImageSwitch !== true || this.resolvedState() === 'active');
-  }
-
-  protected currentSlide(slot: PairCardSlot): CardImageSlide | null {
-    if (slot.slides.length === 0) {
-      return null;
-    }
-    return slot.slides[this.activeIndex(slot)] ?? slot.slides[0] ?? null;
-  }
-
-  protected currentSlideImageUrl(slot: PairCardSlot): string {
-    return this.imageUrls.variantUrl(
-      this.currentSlide(slot)?.imageUrl,
-      this.resolvedPresentation() === 'fullscreen' ? 'large' : 'medium'
-    );
-  }
-
-  protected activeIndex(slot: PairCardSlot): number {
-    const rawIndex = this.activeIndexByKey[slot.key] ?? 0;
-    if (slot.slides.length <= 1) {
-      return 0;
-    }
-    return Math.max(0, Math.min(rawIndex, slot.slides.length - 1));
-  }
-
-  protected isLoading(slot: PairCardSlot): boolean {
-    return this.loadingByKey[slot.key] ?? false;
-  }
-
-  protected resolvedSplitCssValue(): string {
-    if (!this.isCompactViewport()) {
-      return `${PairCardComponent.SPLIT_DEFAULT_PERCENT}%`;
-    }
-    return `${this.splitPercent}%`;
-  }
-
-  protected isSplitEnabled(): boolean {
-    return this.resolvedPresentation() === 'fullscreen'
-      && this.resolvedState() === 'active'
-      && this.isCompactViewport();
-  }
-
-  protected isSplitHandleVisible(): boolean {
-    return this.isSplitEnabled() && this.showSplitHandle;
-  }
-
-  protected isSlotCollapsed(slot: PairCardSlot, slotIndex: number): boolean {
-    if (!this.isSplitEnabled()) {
-      return false;
-    }
-    if (slotIndex === 0) {
-      return this.splitPercent <= 0.1;
-    }
-    if (slotIndex === 1) {
-      return this.splitPercent >= 99.9;
-    }
-    return !!slot.collapsed;
-  }
-
-  protected onSlotSelect(slot: PairCardSlot, index: number, event: Event): void {
+  protected onSlotSelect(slot: typeof this.slots[number], index: number, event: Event): void {
     event.stopPropagation();
-    if (!this.isInteractive()) {
+    if (!this.interactive) {
       return;
     }
-    const nextIndex = this.clampIndex(index, slot.slides.length);
+    const slide = this.prepareSlide(slot.slides, index);
+    Object.assign(slot, slide);
+    const nextIndex = slide.activeIndex;
     this.activeIndexByKey[slot.key] = nextIndex;
     if (this.card?.rowId) {
       PairCardComponent.activeIndexByRowSlotKey[this.rowSlotKey(this.card.rowId, slot.key)] = nextIndex;
@@ -222,7 +177,7 @@ export class PairCardComponent extends RateCardBase<PairCardData> {
   }
 
   protected onSplitHandlePointerDown(event: PointerEvent, splitContainerElement: HTMLElement): void {
-    if (!this.isSplitEnabled() || !splitContainerElement) {
+    if (!this.splitEnabled || !splitContainerElement) {
       return;
     }
     const bounds = splitContainerElement.getBoundingClientRect();
@@ -254,7 +209,7 @@ export class PairCardComponent extends RateCardBase<PairCardData> {
       event.stopPropagation();
       return;
     }
-    if (!this.isSplitEnabled() || !splitContainerElement) {
+    if (!this.splitEnabled || !splitContainerElement) {
       return;
     }
     const touch = event.touches?.[0] ?? event.changedTouches?.[0];
@@ -287,7 +242,7 @@ export class PairCardComponent extends RateCardBase<PairCardData> {
     Object.keys(this.loadingByKey).forEach(key => delete this.loadingByKey[key]);
     this.clearBadgeBlinkTimer();
 
-    this.resolvedSlots().forEach(slot => {
+    this.card?.slots.forEach(slot => {
       const storedIndex = rowId ? PairCardComponent.activeIndexByRowSlotKey[this.rowSlotKey(rowId, slot.key)] : undefined;
       const initialIndex = storedIndex ?? this.card?.initialActiveIndexByKey?.[slot.key] ?? 0;
       this.activeIndexByKey[slot.key] = this.clampIndex(initialIndex, slot.slides.length);
@@ -296,7 +251,6 @@ export class PairCardComponent extends RateCardBase<PairCardData> {
     this.splitPercent = this.card?.split?.initialPercent ?? PairCardComponent.lastCompactSplitPercent;
     this.isResizing = false;
     this.transientBadgeBlink = false;
-    this.badgeMenuOpen = false;
     this.stopSplitDrag();
     this.cdr.markForCheck();
   }
@@ -315,19 +269,8 @@ export class PairCardComponent extends RateCardBase<PairCardData> {
     }, PairCardComponent.IMAGE_PULSE_DURATION_MS);
   }
 
-  private clampIndex(index: number, slideCount: number): number {
-    if (slideCount <= 1) {
-      return 0;
-    }
-    return Math.max(0, Math.min(index, slideCount - 1));
-  }
-
   private rowSlotKey(rowId: string, slotKey: string): string {
     return `${rowId}:${slotKey}`;
-  }
-
-  private isCompactViewport(): boolean {
-    return this.compactViewport;
   }
 
   private scheduleSplitFromDragDelta(clientX: number): void {
@@ -372,6 +315,7 @@ export class PairCardComponent extends RateCardBase<PairCardData> {
     this.applyPendingSplitFromDrag();
     if (this.pendingSplitPercent !== null) {
       this.splitPercent = this.pendingSplitPercent;
+      this.updateSplitState();
       PairCardComponent.lastCompactSplitPercent = this.splitPercent;
     }
     this.pendingSplitClientX = null;
@@ -415,7 +359,7 @@ export class PairCardComponent extends RateCardBase<PairCardData> {
   }
 
   protected override fullscreenDimensions(availableWidth: number, availableHeight: number): readonly [number, number] {
-    if (this.isCompactViewport()) {
+    if (this.compactViewport) {
       return [availableWidth, availableHeight];
     }
     const width = Math.min(availableWidth, availableHeight * PairCardComponent.FULLSCREEN_ASPECT_RATIO);

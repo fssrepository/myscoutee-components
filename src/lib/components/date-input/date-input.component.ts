@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { ChangeDetectionStrategy, ChangeDetectorRef, Component, DestroyRef, ElementRef, forwardRef, HostBinding, inject, Input } from '@angular/core';
+import { ChangeDetectionStrategy, ChangeDetectorRef, Component, DestroyRef, ElementRef, forwardRef, inject, Input, OnChanges } from '@angular/core';
 import { ControlValueAccessor, FormsModule, NG_VALUE_ACCESSOR } from '@angular/forms';
 import { DateAdapter, MAT_DATE_FORMATS, MatNativeDateModule } from '@angular/material/core';
 import { MatDatepicker, MatDatepickerModule, MatDateRangePicker } from '@angular/material/datepicker';
@@ -90,11 +90,6 @@ export interface DateInputMetaValue {
   palette?: DateInputMetaPalette;
 }
 
-export interface DateInputTimeModel {
-  enabled?: boolean;
-  openOnClick?: boolean;
-}
-
 export interface DateInputModel {
   mode?: DateInputMode;
   /** Commit single-date edits on blur instead of while typing. */
@@ -103,7 +98,8 @@ export interface DateInputModel {
   formatWhileTyping?: boolean;
   precision?: DateInputPrecision;
   valueFormat?: DateInputValueFormat;
-  time?: boolean | DateInputTimeModel | null;
+  /** Set to false to open the picker only with the toggle. */
+  timeOpenOnClick?: boolean;
   field?: DateInputFieldModel;
   range?: DateInputRangeModel;
   meta?: DateInputMetaModel | null;
@@ -113,6 +109,7 @@ export interface DateInputModel {
 
 @Component({
   selector: 'app-date-input',
+  host: { '[class.date-input-host--range-compact]': 'view.compact' },
   standalone: true,
   imports: [
     CommonModule,
@@ -138,13 +135,8 @@ export interface DateInputModel {
     }
   ]
 })
-export class DateInputComponent implements ControlValueAccessor {
+export class DateInputComponent implements ControlValueAccessor, OnChanges {
   @Input() model: DateInputModel | null = null;
-
-  @HostBinding('class.date-input-host--range-compact')
-  protected get compactRangeHost(): boolean {
-    return this.isCompactRange();
-  }
 
   private static readonly horoscopeMetaBySign: Record<string, DateInputMetaValue> = HOROSCOPE_META_BY_SIGN;
 
@@ -155,13 +147,19 @@ export class DateInputComponent implements ControlValueAccessor {
   protected endDateValue: Date | null = null;
   protected endTimeValue: Date | null = null;
 
-  private readonly openPickers = new Set<DateInputPickerKey>();
+  protected readonly openPickers: Partial<Record<DateInputPickerKey, boolean>> = {};
   private controlDisabled = false;
   private currentValue: DateInputValue = null;
   private onValueChange: (value: DateInputValue) => void = () => undefined;
   private onTouched: () => void = () => undefined;
 
   private readonly cdr = inject(ChangeDetectorRef);
+
+  protected view = this.buildView();
+
+  ngOnChanges(): void {
+    this.view = this.buildView();
+  }
 
   constructor() {
     const host = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -244,6 +242,7 @@ export class DateInputComponent implements ControlValueAccessor {
   writeValue(value: DateInputValue | undefined): void {
     this.currentValue = value ?? null;
     this.syncControlsFromValue();
+    this.view = this.buildView();
     this.cdr.markForCheck();
   }
 
@@ -257,75 +256,38 @@ export class DateInputComponent implements ControlValueAccessor {
 
   setDisabledState(isDisabled: boolean): void {
     this.controlDisabled = isDisabled;
+    this.view = this.buildView();
     this.cdr.markForCheck();
   }
 
-  protected isRange(): boolean {
-    return this.mode === 'range';
-  }
-
-  protected isCompactRange(): boolean {
-    return this.isRange() && this.rangeLayout === 'compact' && !this.hasTime();
-  }
-
-  protected isTimeOnly(): boolean {
-    return this.mode === 'time';
-  }
-
-  protected hasTime(): boolean {
-    const option = this.model?.time;
-    if (typeof option === 'boolean') {
-      return option;
-    }
-    if (option) {
-      return option.enabled !== false;
-    }
-    return this.precision === 'minute';
-  }
-
-  protected timeOpenOnClick(): boolean {
-    const option = this.model?.time;
-    return typeof option !== 'object' || option === null || option.openOnClick !== false;
-  }
-
-  protected inputDisabled(): boolean {
-    return this.disabled || this.readOnly || this.controlDisabled;
-  }
-
-  protected get label(): string {
-    return `${this.singleField.label ?? ''}`;
-  }
-
-  protected get startLabel(): string {
-    return `${this.startField.label ?? 'start'}`;
-  }
-
-  protected get endLabel(): string {
-    return `${this.endField.label ?? 'end'}`;
-  }
-
-  protected get placeholder(): string {
-    return `${this.singleField.placeholder ?? 'YYYY/MM/DD'}`;
-  }
-
-  protected get startPlaceholder(): string {
-    return `${this.startField.placeholder ?? 'YYYY/MM/DD'}`;
-  }
-
-  protected get endPlaceholder(): string {
-    return `${this.endField.placeholder ?? 'YYYY/MM/DD'}`;
-  }
-
-  protected get required(): boolean {
-    return this.singleField.required === true;
-  }
-
-  protected get startRequired(): boolean {
-    return this.startField.required === true;
-  }
-
-  protected get endRequired(): boolean {
-    return this.endField.required === true;
+  private buildView() {
+    const field = this.singleField;
+    const start = this.startField;
+    const end = this.endField;
+    const range = this.mode === 'range';
+    const withTime = this.precision === 'minute';
+    const meta = this.resolvedMetaValue();
+    return {
+      range, timeOnly: this.mode === 'time', withTime,
+      compact: range && this.rangeLayout === 'compact' && !withTime,
+      disabled: this.model?.disabled === true || this.model?.readOnly === true || this.controlDisabled,
+      timeOpenOnClick: this.model?.timeOpenOnClick !== false,
+      label: field.label ?? '', startLabel: start.label ?? 'start', endLabel: end.label ?? 'end',
+      placeholder: field.placeholder ?? 'YYYY/MM/DD',
+      startPlaceholder: start.placeholder ?? 'YYYY/MM/DD', endPlaceholder: end.placeholder ?? 'YYYY/MM/DD',
+      required: field.required === true, startRequired: start.required === true, endRequired: end.required === true,
+      singleMin: this.toDatePickerBoundary(field.min), singleMax: this.toDatePickerBoundary(field.max),
+      startMin: this.toDatePickerBoundary(this.bounds?.start ?? start.min),
+      startMax: this.toDatePickerBoundary(this.bounds?.end ?? start.max),
+      endMin: this.toDatePickerBoundary((this.allowEndBeforeStart ? null : this.startDateValue) ?? this.bounds?.start ?? end.min),
+      endMax: this.toDatePickerBoundary(this.bounds?.end ?? end.max),
+      meta: this.meta ? {
+        label: this.meta.label?.trim(),
+        icon: meta?.icon?.trim() || this.meta.icon?.trim(),
+        value: meta?.label?.trim() || this.meta.emptyLabel?.trim(),
+        palette: meta?.palette?.trim() || this.meta.palette?.trim() || 'blue'
+      } : null
+    };
   }
 
   private get mode(): DateInputMode {
@@ -336,22 +298,8 @@ export class DateInputComponent implements ControlValueAccessor {
     return this.model?.precision ?? 'date';
   }
 
-  private get valuePrecision(): DateInputPrecision {
-    return this.model?.time === undefined || this.model?.time === null
-      ? this.precision
-      : this.hasTime() ? 'minute' : 'date';
-  }
-
   private get valueFormat(): DateInputValueFormat {
     return this.model?.valueFormat ?? 'iso-date-time';
-  }
-
-  private get readOnly(): boolean {
-    return this.model?.readOnly === true;
-  }
-
-  private get disabled(): boolean {
-    return this.model?.disabled === true;
   }
 
   private get singleField(): DateInputFieldModel {
@@ -386,37 +334,11 @@ export class DateInputComponent implements ControlValueAccessor {
     return this.model?.meta;
   }
 
-  protected resolvedSingleMin(): Date | null {
-    return this.toDatePickerBoundary(this.singleField.min);
-  }
-
-  protected resolvedSingleMax(): Date | null {
-    return this.toDatePickerBoundary(this.singleField.max);
-  }
-
-  protected resolvedStartMin(): Date | null {
-    return this.toDatePickerBoundary(this.bounds?.start ?? this.startField.min);
-  }
-
-  protected resolvedStartMax(): Date | null {
-    return this.toDatePickerBoundary(this.bounds?.end ?? this.startField.max);
-  }
-
-  protected resolvedEndMin(): Date | null {
-    return this.toDatePickerBoundary(this.allowEndBeforeStart
-      ? this.bounds?.start ?? this.endField.min
-      : this.startDateValue ?? this.bounds?.start ?? this.endField.min);
-  }
-
-  protected resolvedEndMax(): Date | null {
-    return this.toDatePickerBoundary(this.bounds?.end ?? this.endField.max);
-  }
-
   protected onSingleDateChange(value: Date | null): void {
     let date = value;
     if (date && this.model?.updateOn === 'blur') {
-      const min = this.resolvedSingleMin();
-      const max = this.resolvedSingleMax();
+      const min = this.view.singleMin;
+      const max = this.view.singleMax;
       if (min && date < min) {
         date = new Date(min);
       }
@@ -440,7 +362,8 @@ export class DateInputComponent implements ControlValueAccessor {
 
   protected onStartDateChange(value: Date | null): void {
     this.startDateValue = value;
-    if (this.isCompactRange()) {
+    if (this.view.compact) {
+      this.view = this.buildView();
       return;
     }
     this.emitRangeValue();
@@ -453,7 +376,7 @@ export class DateInputComponent implements ControlValueAccessor {
 
   protected onEndDateChange(value: Date | null): void {
     this.endDateValue = value;
-    if (this.isCompactRange() && (!this.startDateValue || !this.endDateValue)) {
+    if (this.view.compact && (!this.startDateValue || !this.endDateValue)) {
       return;
     }
     this.emitRangeValue();
@@ -468,118 +391,61 @@ export class DateInputComponent implements ControlValueAccessor {
     this.onTouched();
   }
 
-  protected isPickerOpen(key: DateInputPickerKey): boolean {
-    return this.openPickers.has(key);
-  }
-
-  protected pickerIcon(key: DateInputPickerKey, closedIcon: string): string {
-    return this.isPickerOpen(key) ? 'close' : closedIcon;
-  }
-
-  protected hasMeta(): boolean {
-    return this.meta !== null && this.meta !== undefined;
-  }
-
-  protected metaLabel(): string {
-    return `${this.meta?.label ?? ''}`.trim();
-  }
-
-  protected metaIcon(): string {
-    return this.resolvedMetaValue()?.icon?.trim()
-      || `${this.meta?.icon ?? ''}`.trim();
-  }
-
-  protected metaValue(): string {
-    const value = this.resolvedMetaValue();
-    return `${value?.label ?? ''}`.trim() || `${this.meta?.emptyLabel ?? ''}`.trim();
-  }
-
-  protected metaPalette(): string {
-    return this.resolvedMetaValue()?.palette?.trim()
-      || `${this.meta?.palette ?? 'blue'}`.trim()
-      || 'blue';
-  }
-
   protected setPickerOpen(key: DateInputPickerKey, open: boolean): void {
-    if (open) {
-      this.openPickers.add(key);
-    } else {
-      this.openPickers.delete(key);
-    }
+    this.openPickers[key] = open;
     this.cdr.markForCheck();
   }
 
-  protected toggleDatePicker(picker: MatDatepicker<Date>, key: DateInputPickerKey, event: Event): void {
+  protected togglePicker(
+    picker: MatDatepicker<Date> | MatDateRangePicker<Date> | MatTimepicker<Date>,
+    key: DateInputPickerKey,
+    event: Event
+  ): void {
     event.preventDefault();
     event.stopPropagation();
-    if (this.inputDisabled()) {
-      return;
-    }
-    if (picker.opened || this.isPickerOpen(key)) {
+    if (this.view.disabled) return;
+    if (this.openPickers[key] || ('opened' in picker && picker.opened === true)) {
       picker.close();
-      return;
+    } else {
+      picker.open();
     }
-    picker.open();
-  }
-
-  protected toggleDateRangePicker(picker: MatDateRangePicker<Date>, key: DateInputPickerKey, event: Event): void {
-    event.preventDefault();
-    event.stopPropagation();
-    if (this.inputDisabled()) {
-      return;
-    }
-    if (picker.opened || this.isPickerOpen(key)) {
-      picker.close();
-      return;
-    }
-    picker.open();
-  }
-
-  protected toggleTimePicker(picker: MatTimepicker<Date>, key: DateInputPickerKey, event: Event): void {
-    event.preventDefault();
-    event.stopPropagation();
-    if (this.inputDisabled()) {
-      return;
-    }
-    if (this.isPickerOpen(key)) {
-      picker.close();
-      return;
-    }
-    picker.open();
   }
 
   private emitSingleValue(): void {
-    if (this.inputDisabled()) {
+    if (this.view.disabled) {
       return;
     }
     const value = this.datePartsToValue(this.singleDateValue, this.singleTimeValue);
     this.currentValue = value;
+    this.view = this.buildView();
     this.onValueChange(value);
     this.onTouched();
   }
 
   private emitTimeOnlyValue(): void {
-    if (this.inputDisabled()) {
+    if (this.view.disabled) {
       return;
     }
-    const value = this.timeToValue(this.singleTimeValue);
+    const value = this.singleTimeValue ? UiDateUtils.toIsoTimeLocal(this.singleTimeValue) : '';
     this.currentValue = value;
+    this.view = this.buildView();
     this.onValueChange(value);
     this.onTouched();
   }
 
   private emitRangeValue(): void {
-    if (this.inputDisabled()) {
+    if (this.view.disabled) {
       return;
     }
     const value = {
       startAt: this.datePartsToValue(this.startDateValue, this.startTimeValue),
       endAt: this.datePartsToValue(this.endDateValue, this.endTimeValue),
-      precision: this.valuePrecision
+      precision: this.precision
     };
     const normalized = this.normalizedRange(value);
     this.currentValue = normalized;
     this.syncControlsFromValue();
+    this.view = this.buildView();
     this.onValueChange(normalized);
     this.onTouched();
   }
@@ -595,7 +461,7 @@ export class DateInputComponent implements ControlValueAccessor {
     if (this.mode === 'range') {
       const range = this.isRangeValue(this.currentValue)
         ? this.currentValue
-        : { startAt: '', endAt: '', precision: this.valuePrecision };
+        : { startAt: '', endAt: '', precision: this.precision };
       const start = this.toDate(range.startAt);
       const end = this.toDate(range.endAt);
       this.startDateValue = start;
@@ -608,13 +474,6 @@ export class DateInputComponent implements ControlValueAccessor {
     const date = typeof this.currentValue === 'string' ? this.toDate(this.currentValue) : null;
     this.singleDateValue = date;
     this.singleTimeValue = date;
-  }
-
-  private timeToValue(value: Date | null): string {
-    if (!value) {
-      return '';
-    }
-    return `${value.getHours()}`.padStart(2, '0') + ':' + `${value.getMinutes()}`.padStart(2, '0');
   }
 
   private toTimeDate(value: string | Date | null | undefined): Date | null {
@@ -636,12 +495,12 @@ export class DateInputComponent implements ControlValueAccessor {
     return date;
   }
 
-  private datePartsToValue(dateValue: Date | null, timeValue: Date | null): string {
+  private datePartsToValue(dateValue: Date | null, timeValue: Date | null = null): string {
     if (!dateValue) {
       return '';
     }
     const next = new Date(dateValue);
-    if (this.valuePrecision === 'minute') {
+    if (this.precision === 'minute') {
       const time = timeValue ?? dateValue;
       next.setHours(time.getHours(), time.getMinutes(), 0, 0);
       return UiDateUtils.toIsoDateTimeLocal(next);
@@ -684,7 +543,7 @@ export class DateInputComponent implements ControlValueAccessor {
       return {
         startAt: '',
         endAt: '',
-        precision: this.valuePrecision
+        precision: this.precision
       };
     }
 
@@ -713,19 +572,10 @@ export class DateInputComponent implements ControlValueAccessor {
     }
 
     return {
-      startAt: this.dateToValue(safeStart),
-      endAt: this.dateToValue(end),
-      precision: this.valuePrecision
+      startAt: this.datePartsToValue(safeStart),
+      endAt: this.datePartsToValue(end),
+      precision: this.precision
     };
-  }
-
-  private dateToValue(value: Date): string {
-    if (this.valuePrecision === 'minute') {
-      return UiDateUtils.toIsoDateTimeLocal(value);
-    }
-    const date = new Date(value);
-    date.setHours(0, 0, 0, 0);
-    return this.valueFormat === 'iso-date' ? UiDateUtils.toIsoDate(date) : UiDateUtils.toIsoDateTimeLocal(date);
   }
 
   private isRangeValue(value: DateInputValue): value is DateInputRangeValue {

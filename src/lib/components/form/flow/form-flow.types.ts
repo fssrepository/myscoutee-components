@@ -1,13 +1,10 @@
 import type {
+  AppMenuDispatchConfig,
   AppMenuItem,
-  AppMenuItemSelectEvent,
-  AppMenuKind,
-  AppMenuLayout,
-  AppMenuModel,
-  AppMenuPanelMode,
-  AppMenuTrigger
+  AppMenuItemSelectEvent
 } from '../../menu/index';
-import type { DateInputMetaModel, DateInputModel } from '@fssrepository/myscoutee-components/date';
+import type { ImageCarouselPresentation } from '../../../foundation/media/image-details';
+import type { DateInputModel } from '@fssrepository/myscoutee-components/date';
 import type { LinkInputConfig } from '../inputs/link-input/index';
 import type { LocationInputConfig } from '../inputs/location-input/index';
 import type { TextCardsConfig } from '../inputs/text-cards-input/text-cards-input.component';
@@ -51,35 +48,22 @@ export interface FormFlowHeaderModel {
   infoCard?: InfoCardData | null;
 }
 
-export interface FormFlowMenuControlConfig {
-  kind?: AppMenuKind;
-  layout?: AppMenuLayout;
-  panelMode?: AppMenuPanelMode;
+export interface FormFlowMenuControlConfig extends Pick<AppMenuDispatchConfig,
+  'kind' | 'layout' | 'panelMode' | 'filterable' | 'closeOnSelect' | 'trigger' | 'model' | 'items'> {
   title?: string;
-  filterable?: boolean;
-  closeOnSelect?: boolean;
-  trigger?: AppMenuTrigger | null;
-  model?: AppMenuModel<string, unknown> | null;
-  items?: readonly AppMenuItem<string, unknown>[];
 }
 
 export interface FormFlowImageCarouselControlConfig {
-  gallery?: boolean;
+  presentation?: Exclude<ImageCarouselPresentation, 'slideshow'>;
   slotCount?: number;
-  compact?: boolean;
-  autoSize?: boolean;
   slotImageVariant?: 'small' | 'medium' | 'large';
-  previewMode?: boolean;
   ariaLabel?: string;
   uploadOwnerId?: string;
   uploadEntityId?: string;
 }
 
-export type FormFlowDateMetaConfig = DateInputMetaModel;
-
 export interface FormFlowDateControlConfig {
   model?: DateInputModel | null;
-  meta?: FormFlowDateMetaConfig | null;
 }
 
 export interface FormFlowLocationControlConfig {

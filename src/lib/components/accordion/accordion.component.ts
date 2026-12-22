@@ -1,16 +1,13 @@
 import { I18nPipe } from '@fssrepository/myscoutee-components/foundation';
 import { CommonModule } from '@angular/common';
-import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output, TemplateRef, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output, TemplateRef, computed, inject, type Signal } from '@angular/core';
 import { UI_TRANSLATIONS } from '@fssrepository/myscoutee-components/foundation';
 import { MatIconModule } from '@angular/material/icon';
 
-import { AppMenuComponent, type AppMenuItemSelectEvent } from '../menu/index';
+import { AppMenuTriggerComponent } from '../menu/index';
 import type {
-  UiAccordionActionMenu,
-  UiAccordionActionMenuSelectEvent,
   UiAccordionBadge,
   UiAccordionItem,
-  UiAccordionLabelSize,
   UiAccordionModel,
   UiAccordionSelectionToggleEvent,
   UiAccordionToggleEvent
@@ -19,7 +16,7 @@ import type {
 @Component({
   selector: 'app-accordion',
   standalone: true,
-  imports: [CommonModule, MatIconModule, AppMenuComponent, I18nPipe],
+  imports: [CommonModule, MatIconModule, AppMenuTriggerComponent, I18nPipe],
   templateUrl: './accordion.component.html',
   styleUrl: './accordion.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush
@@ -31,55 +28,39 @@ export class AccordionComponent<TId extends string = string, TContext = unknown,
 
   @Output() readonly itemToggle = new EventEmitter<UiAccordionToggleEvent<TId, TContext, TMenuContext>>();
   @Output() readonly itemSelectionToggle = new EventEmitter<UiAccordionSelectionToggleEvent<TId, TContext, TMenuContext>>();
-  @Output() readonly itemActionSelect = new EventEmitter<UiAccordionActionMenuSelectEvent<TId, TContext, TMenuContext>>();
 
-  protected items(): readonly UiAccordionItem<TId, TContext, TMenuContext>[] {
-    return this.model?.items ?? [];
-  }
+  protected rows: {
+    item: UiAccordionItem<TId, TContext, TMenuContext>;
+    selection: Signal<{ set: string; clear: string }>;
+    badges: { id: string; badge: UiAccordionBadge }[];
+  }[] = [];
 
-  protected trackById(_: number, item: UiAccordionItem<TId, TContext, TMenuContext>): string {
-    return item.id;
-  }
-
-  protected trackByBadge(index: number, badge: UiAccordionBadge): string {
-    return badge.id ?? `${badge.icon ?? ''}:${badge.label}:${badge.palette ?? ''}:${index}`;
-  }
-
-  protected isOpen(item: UiAccordionItem<TId, TContext, TMenuContext>): boolean {
-    return item.open === true;
-  }
-
-  protected isSelectable(item: UiAccordionItem<TId, TContext, TMenuContext>): boolean {
-    return item.selectable === true;
-  }
-
-  protected isSelected(item: UiAccordionItem<TId, TContext, TMenuContext>): boolean {
-    return item.selected === true;
-  }
-
-  protected selectionAriaLabel(item: UiAccordionItem<TId, TContext, TMenuContext>): string {
-    return item.selectionAriaLabel?.trim()
-      ? this.i18n.translate(item.selectionAriaLabel)
-      : this.i18n.translateParams(this.isSelected(item) ? 'accordion.selection.clear.aria' : 'accordion.selection.set.aria',
-        { title: this.i18n.translate(item.title) });
-  }
-
-  protected actionMenu(item: UiAccordionItem<TId, TContext, TMenuContext>): UiAccordionActionMenu<TMenuContext> | null {
-    return item.actionMenu ?? null;
-  }
-
-  protected badges(item: UiAccordionItem<TId, TContext, TMenuContext>): readonly UiAccordionBadge[] {
-    const explicitBadges = item.badges?.filter(badge => this.hasBadgeValue(badge.label)) ?? [];
-    if (explicitBadges.length > 0) {
-      return explicitBadges;
-    }
-    if (!this.hasBadgeValue(item.badge)) {
-      return [];
-    }
-    return [{ label: item.badge }];
+  ngOnChanges(): void {
+    this.rows = (this.model?.items ?? []).map(item => ({
+      item,
+      selection: computed(() => {
+        this.i18n.revision();
+        if (item.selectionAriaLabel?.trim()) {
+          const label = this.i18n.translate(item.selectionAriaLabel);
+          return { set: label, clear: label };
+        }
+        const params = { title: this.i18n.translate(item.title) };
+        return {
+          set: this.i18n.translateParams('accordion.selection.set.aria', params),
+          clear: this.i18n.translateParams('accordion.selection.clear.aria', params)
+        };
+      }),
+      badges: (item.badges ?? []).filter(badge => String(badge.label ?? '').trim()).map((badge, index) => ({
+        id: badge.id ?? `${badge.icon ?? ''}:${badge.label}:${badge.palette ?? ''}:${index}`, badge
+      }))
+    }));
   }
 
   protected toggle(item: UiAccordionItem<TId, TContext, TMenuContext>, event: Event): void {
+    if (event.type === 'keydown') {
+      if (event.target !== event.currentTarget) return;
+      event.preventDefault();
+    }
     event.stopPropagation();
     if (item.disabled) {
       return;
@@ -87,7 +68,7 @@ export class AccordionComponent<TId extends string = string, TContext = unknown,
     this.itemToggle.emit({
       id: item.id,
       item,
-      open: !this.isOpen(item),
+      open: item.open !== true,
       sourceEvent: event
     });
   }
@@ -95,38 +76,14 @@ export class AccordionComponent<TId extends string = string, TContext = unknown,
   protected toggleSelection(item: UiAccordionItem<TId, TContext, TMenuContext>, event: Event): void {
     event.preventDefault();
     event.stopPropagation();
-    if (item.disabled || !this.isSelectable(item)) {
+    if (item.disabled || item.selectable !== true) {
       return;
     }
     this.itemSelectionToggle.emit({
       id: item.id,
       item,
-      selected: !this.isSelected(item),
+      selected: item.selected !== true,
       sourceEvent: event
     });
-  }
-
-  protected onActionMenuSelect(
-    item: UiAccordionItem<TId, TContext, TMenuContext>,
-    itemSelect: AppMenuItemSelectEvent<string, TMenuContext>
-  ): void {
-    this.itemActionSelect.emit({
-      id: item.id,
-      item,
-      itemSelect,
-      sourceEvent: itemSelect.sourceEvent
-    });
-  }
-
-  protected itemPalette(item: UiAccordionItem<TId, TContext, TMenuContext>): string {
-    return item.palette ?? 'default';
-  }
-
-  protected itemLabelSize(item: UiAccordionItem<TId, TContext, TMenuContext>): UiAccordionLabelSize {
-    return item.labelSize ?? this.model?.labelSize ?? 'default';
-  }
-
-  private hasBadgeValue(value: string | number | null | undefined): value is string | number {
-    return value !== null && value !== undefined && `${value}`.trim() !== '';
   }
 }

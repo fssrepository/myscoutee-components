@@ -31,6 +31,10 @@ export class RouteInputPopupComponent implements OnChanges {
 
   protected routes: string[] = [];
   protected routeRowIds: string[] = [];
+  protected popup!: PopupModel;
+  protected stops: { id: string; value: string; empty: boolean }[] = [];
+  protected error = '';
+  protected canMap = false;
   private locallyDirty = false;
   private rowIdSequence = 0;
   private readonly popupStore = inject(RouteInputEditorStore);
@@ -42,10 +46,16 @@ export class RouteInputPopupComponent implements OnChanges {
     this.routes = this.editor.routes.length > 0 ? [...this.editor.routes] : [''];
     this.routeRowIds = this.routes.map((_route, index) => this.editor?.routeRowIds[index] ?? this.nextRouteRowId());
     this.locallyDirty = this.editor.canSave;
+    this.updateView(this.editor);
   }
 
-  protected routePopupModel(editor: RouteInputEditorState): PopupModel {
-    return {
+  private updateView(editor: RouteInputEditorState): void {
+    this.stops = this.routes.map((stop, i) => ({
+      id: this.routeRowIds[i], value: editor.readOnly ? stop.trim() : stop, empty: !stop.trim()
+    })).filter(stop => !editor.readOnly || !stop.empty);
+    this.error = editor.error?.trim() ?? '';
+    this.canMap = !editor.saving && this.stops.some(stop => !stop.empty);
+    this.popup = {
       title: editor.title,
       subtitle: editor.subtitle,
       ariaLabel: 'Route setup',
@@ -59,33 +69,6 @@ export class RouteInputPopupComponent implements OnChanges {
       onClose: event => this.close(editor, event),
       onAction: event => this.onRoutePopupAction(editor, event)
     };
-  }
-
-  protected visibleStops(editor: RouteInputEditorState): string[] {
-    return editor.readOnly
-      ? this.routes.map(stop => stop.trim()).filter(Boolean)
-      : this.routes;
-  }
-
-  protected routeStopTrack(stop: string, stopIndex: number): string {
-    return this.editor?.readOnly
-      ? stop
-      : this.routeRowIds[stopIndex] ?? `route-stop-${stopIndex}`;
-  }
-
-  protected canSubmit(editor: RouteInputEditorState): boolean {
-    return !editor.readOnly
-      && !editor.saving
-      && (editor.canSave || this.locallyDirty)
-      && this.hasEnteredRoute();
-  }
-
-  protected canOpenRouteMap(editor: RouteInputEditorState): boolean {
-    return !editor.saving && this.hasEnteredRoute();
-  }
-
-  protected saveErrorMessage(editor: RouteInputEditorState): string {
-    return editor.error?.trim() ?? '';
   }
 
   protected dropStop(editor: RouteInputEditorState, event: CdkDragDrop<string[]>): void {
@@ -148,20 +131,21 @@ export class RouteInputPopupComponent implements OnChanges {
   protected openRouteMap(editor: RouteInputEditorState, event?: Event): void {
     event?.preventDefault();
     event?.stopPropagation();
-    if (!this.canOpenRouteMap(editor)) {
+    if (!this.canMap) {
       return;
     }
     this.popupStore.openGoogleMapsDirections(this.routes.map(stop => stop.trim()).filter(Boolean));
   }
 
   private replaceDraft(
-    _editor: RouteInputEditorState,
+    editor: RouteInputEditorState,
     routes: readonly string[],
     routeRowIds: readonly string[],
   ): void {
     this.routes = routes.length > 0 ? [...routes] : [''];
     this.routeRowIds = this.routes.map((_route, index) => routeRowIds[index] ?? this.nextRouteRowId());
     this.locallyDirty = true;
+    this.updateView(editor);
   }
 
   private close(editor: RouteInputEditorState, event?: Event): void {
@@ -181,8 +165,8 @@ export class RouteInputPopupComponent implements OnChanges {
     if (editor.readOnly) {
       return [];
     }
-    const canSave = this.canSubmit(editor);
-    const hasError = this.saveErrorMessage(editor).length > 0;
+    const canSave = (editor.canSave || this.locallyDirty) && this.canMap;
+    const hasError = this.error.length > 0;
     return [{
       id: 'route-save',
       icon: 'done',
@@ -190,10 +174,6 @@ export class RouteInputPopupComponent implements OnChanges {
       palette: hasError || (!canSave && !editor.saving) ? 'danger' : 'success',
       disabled: !canSave
     }];
-  }
-
-  private hasEnteredRoute(): boolean {
-    return this.routes.some(stop => stop.trim().length > 0);
   }
 
   private nextRouteRowId(): string {

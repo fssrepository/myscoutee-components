@@ -108,7 +108,7 @@
   text-align: center;
 }
 
-@media (max-width: 760px) {
+@include ui.mobile {
   .dialog {
     padding: 0.9rem;
   }

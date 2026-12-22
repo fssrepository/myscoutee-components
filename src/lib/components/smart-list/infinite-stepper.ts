@@ -1,3 +1,4 @@
+import { clampProgress } from '../../foundation/utils/number-utils';
 export interface InfiniteStepperLoadOptions {
   replacePending?: boolean;
   force?: boolean;
@@ -900,10 +901,10 @@ export class InfiniteStepper<TAnchor, TPage, TItem, TQuery, TViewConfig> {
     }
     const pageWidth = this.viewportWidth(scrollElement);
     if (pageWidth <= 0) {
-      return clampNumber(this.currentPageIndex(scrollElement, totalPages) / Math.max(1, totalPages - 1), 0, 1);
+      return clampProgress(this.currentPageIndex(scrollElement, totalPages) / Math.max(1, totalPages - 1));
     }
     const rawPageIndex = scrollElement.scrollLeft / pageWidth;
-    return clampNumber(rawPageIndex / Math.max(1, totalPages - 1), 0, 1);
+    return clampProgress(rawPageIndex / Math.max(1, totalPages - 1));
   }
 
   public currentPageOffsetLeft(scrollElement: HTMLDivElement): number {
@@ -1198,11 +1199,4 @@ export class InfiniteStepper<TAnchor, TPage, TItem, TQuery, TViewConfig> {
 
 function clampIndex(index: number, total: number): number {
   return Math.max(0, Math.min(Math.max(0, total - 1), index));
-}
-
-function clampNumber(value: number, min: number, max: number): number {
-  if (!Number.isFinite(value)) {
-    return min;
-  }
-  return Math.max(min, Math.min(max, value));
 }

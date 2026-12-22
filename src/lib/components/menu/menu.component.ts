@@ -1,6 +1,11 @@
-import { appMenuAncestorBounds } from './menu-layout';
-import { appMenuTriggerImageUrl, appMenuTriggerImageAlt, appMenuTriggerImageFallback, appMenuImageLabelFallback } from './menu-summary';
-import { appMenuTriggerIcon, appMenuTriggerTrailingIcon, appMenuValueIdentity, appMenuResolveLiveValue, appMenuCounterConfig, appMenuCounterVisible, appMenuCounterLabel, appMenuCounterValue } from './menu-summary';
+import { MenuTriggerBase } from './trigger/menu-trigger.base';
+import {
+  APP_MENU_MARGIN_PX, appMenuMobileLayout, appMenuAlignment, appMenuAncestorBounds,
+  appMenuListHeight, appMenuListWidth, appMenuOpensUp, appMenuViewport, type AppMenuBounds
+} from './menu-layout';
+import { appMenuImageLabelFallback, appMenuVisibleCounterLabel } from './menu-summary';
+import { appMenuCounterConfig } from './menu-summary';
+import { AppMenuDispatcher } from './menu-dispatcher.service';
 import { OverlayNavigationStore } from '../../stores/overlay/overlay-navigation.store';
 import { CommonModule } from '@angular/common';
 import {
@@ -16,6 +21,7 @@ import {
   Input,
   OnDestroy,
   Output,
+  Pipe,
   inject
 } from '@angular/core';
 import {
@@ -25,46 +31,18 @@ import {
 import { MatIconModule } from '@angular/material/icon';
 
 import { I18nPipe } from '@fssrepository/myscoutee-components/foundation';
-import { UI_TRANSLATIONS } from '@fssrepository/myscoutee-components/foundation';
 import { RateComponent } from './items/rate/rate.component';
-import { MenuPalettesComponent } from './menu-palettes.component';
+import { MenuPalettePipe, MenuPalettesComponent } from './menu-palettes.component';
 import { IndicatorComponent } from '../indicator/indicator.component';
 import type { IndicatorShape, IndicatorState, IndicatorTone } from '../indicator/index';
-import type {
-  AppMenuCounter,
-  AppMenuCounterValue,
-  AppMenuDragEvent,
-  AppMenuDragPhase,
-  AppMenuDragPosition,
-  AppMenuGroup,
-  AppMenuIconKind,
-  AppMenuImageStackItem,
-  AppMenuLayout,
-  AppMenuItemLayout,
-  AppMenuItemSurface,
-  AppMenuItem,
-  AppMenuItemSelectEvent,
-  AppMenuKind,
-  AppMenuLiveValue,
-  AppMenuModel,
-  AppMenuPanelAlign,
-  AppMenuPanelMode,
-  AppMenuPalette,
-  AppMenuRateConfig,
-  AppMenuSegment,
-  AppMenuTrigger,
-  AppMenuTriggerLayout,
-  AppMenuValueKey,
-  AppMenuValueMap
-} from './menu.types';
-import {
-  appMenuAlertCounter,
-  appMenuGuideItemIds,
-  appMenuModelGroups,
-  appMenuModelSummary,
-  type AppMenuModelSummaryResult,
-  type AppMenuModelSummarySelection
-} from './menu-summary';
+import type { AppMenuCounter, AppMenuCounterValue, AppMenuDragEvent, AppMenuDragPhase, AppMenuDragPosition, AppMenuGroup, AppMenuImageStackItem, AppMenuItemLayout, AppMenuItem, AppMenuItemSelectEvent, AppMenuKind, AppMenuModel, AppMenuPanelAlign, AppMenuPanelMode, AppMenuRateConfig, AppMenuSegment } from './menu.types';
+import { appMenuItemSelectedByValue, appMenuValuesEqual, appMenuModelSummary, type AppMenuModelSummaryResult } from './menu-summary';
+
+const CHECKED_ROLES: Readonly<Record<string, string | undefined>> = {
+  radio: 'menuitemradio',
+  checkbox: 'menuitemcheckbox',
+  toggle: 'menuitemcheckbox'
+};
 
 type AppMenuResolvedLayout = 'desktop' | 'mobile';
 type AppMenuFilterTextPart = {
@@ -72,10 +50,41 @@ type AppMenuFilterTextPart = {
   match: boolean;
 };
 
+function normalizedText(value: unknown): string {
+  return `${value ?? ''}`.trim().toLowerCase();
+}
+
+@Pipe({ name: 'menuHighlight', standalone: true })
+class MenuHighlightPipe {
+  transform(text: string, filter: string): readonly AppMenuFilterTextPart[] {
+    const query = normalizedText(filter);
+    if (!query) {
+      return [{ text, match: false }];
+    }
+    const normalized = normalizedText(text);
+    const parts: AppMenuFilterTextPart[] = [];
+    let offset = 0;
+    let index = normalized.indexOf(query, offset);
+    while (index >= 0) {
+      if (index > offset) {
+        parts.push({ text: text.slice(offset, index), match: false });
+      }
+      const nextOffset = index + query.length;
+      parts.push({ text: text.slice(index, nextOffset), match: true });
+      offset = nextOffset;
+      index = normalized.indexOf(query, offset);
+    }
+    if (offset < text.length) {
+      parts.push({ text: text.slice(offset), match: false });
+    }
+    return parts.length > 0 ? parts : [{ text, match: false }];
+  }
+}
+
 @Component({
   selector: 'app-menu',
   standalone: true,
-  imports: [CommonModule, MatIconModule, I18nPipe, RateComponent, IndicatorComponent, MenuPalettesComponent],
+  imports: [CommonModule, MatIconModule, I18nPipe, RateComponent, IndicatorComponent, MenuPalettePipe, MenuPalettesComponent, MenuHighlightPipe],
   templateUrl: './menu.component.html',
   styleUrl: './menu.component.scss',
   providers: [
@@ -88,37 +97,21 @@ type AppMenuFilterTextPart = {
   changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class AppMenuComponent<TId extends string = string, TContext = unknown>
-  implements ControlValueAccessor, DoCheck, OnDestroy {
+  extends MenuTriggerBase<TId, TContext> implements ControlValueAccessor, DoCheck, OnDestroy {
   private static readonly COUNTER_PULSE_DURATION_MS = 1600;
-  private static readonly DESKTOP_MARGIN_PX = 8;
-  private static readonly DESKTOP_MIN_PANEL_WIDTH_PX = 196;
   private static readonly DRAG_ACTIVATION_MOVE_TOLERANCE_PX = 6;
 
   private readonly overlayNavigation = inject(OverlayNavigationStore);
   private navigationToken: symbol | null = null;
   private readonly hostRef = inject(ElementRef<HTMLElement>);
   private readonly changeDetectorRef = inject(ChangeDetectorRef);
-  private readonly i18n = inject(UI_TRANSLATIONS);
 
   @Input() kind: AppMenuKind = 'inline';
   @Input() disabled = false;
-  @Input() layout: AppMenuLayout = 'row';
-  @Input() title: AppMenuLiveValue<string | null | undefined> = null;
-  @Input() filterable = false;
-  @Input() items: readonly AppMenuItem<TId, TContext>[] = [];
-  @Input() model: AppMenuModel<TId, TContext> | null = null;
-  @Input() groups: readonly AppMenuGroup<TId, TContext>[] = [];
-  @Input() value: AppMenuValueMap<TId> | null = null;
-  @Input() trigger: AppMenuTrigger | null = null;
-  @Input() openUp = false;
   @Input() panelAlign: AppMenuPanelAlign = 'auto';
   @Input() panelMode: AppMenuPanelMode = 'auto';
   @Input() panelGapPx: number | null = null;
   @Input() panelDockToHost = false;
-  @Input() mobileBreakpointPx = 760;
-  @Input() closeOnSelect = true;
-  @Input() draggable = false;
-  @Input() dragActivationDelayMs = 0;
 
   @Output() readonly openChange = new EventEmitter<boolean>();
   @Output() readonly itemSelect = new EventEmitter<AppMenuItemSelectEvent<TId, TContext>>();
@@ -130,14 +123,14 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
   private activeTabsGroupId: string | null = null;
   protected tabsFilterText = '';
   private readonly counterValueByKey = new Map<string, string>();
-  private readonly counterPulseTimerByKey = new Map<string, ReturnType<typeof setTimeout>>();
-  private readonly pulsingCounterKeys = new Set<string>();
+  protected readonly counterPulseTimers: Record<string, ReturnType<typeof setTimeout>> = Object.create(null);
   private controlAttached = false;
   private controlDisabled = false;
   private controlValue: unknown = null;
   private onControlChange: (value: unknown) => void = () => undefined;
   private onControlTouched: () => void = () => undefined;
-  protected isMobileViewport = false;
+  private readonly dispatcher = inject(AppMenuDispatcher);
+  private dragEnabled = false;
   private internalDragPosition: AppMenuDragPosition = { x: 0, y: 0 };
   private activeDrag: {
     pointerId: number;
@@ -179,11 +172,12 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
   }
 
   set dragPosition(value: AppMenuDragPosition | null | undefined) {
+    this.dragEnabled = value != null;
     this.internalDragPosition = this.normalizedDragPosition(value);
   }
 
-  constructor() {
-    this.syncMobileViewport();
+  protected get isMobileViewport(): boolean {
+    return this.dispatcher.mobile();
   }
 
   ngDoCheck(): void {
@@ -194,10 +188,7 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
 
   ngOnDestroy(): void {
     this.clearNavigation();
-    for (const timerId of this.counterPulseTimerByKey.values()) {
-      clearTimeout(timerId);
-    }
-    this.counterPulseTimerByKey.clear();
+    for (const key of Object.keys(this.counterPulseTimers)) this.clearCounterPulse(key);
     if (this.suppressClickTimer) {
       clearTimeout(this.suppressClickTimer);
       this.suppressClickTimer = null;
@@ -233,24 +224,6 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
     this.changeDetectorRef.markForCheck();
   }
 
-  @HostBinding('class.app-menu-host')
-  protected readonly hostClass = true;
-
-  @HostBinding('class.app-menu-host--kind-inline')
-  protected get hostInlineKindClass(): boolean {
-    return this.isInlineMenuKind;
-  }
-
-  @HostBinding('class.app-menu-host--layout-row')
-  protected get hostRowLayoutClass(): boolean {
-    return this.isInlineRowLayout;
-  }
-
-  @HostBinding('class.app-menu-host--layout-grid')
-  protected get hostGridLayoutClass(): boolean {
-    return this.isInlineGridLayout;
-  }
-
   @HostBinding('class.app-menu-host--inline-row-big')
   protected get hostInlineRowBigClass(): boolean {
     return this.isInlineRowBig;
@@ -260,11 +233,6 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
   protected get hostInlineRowLabelledActionClass(): boolean {
     return this.isInlineRowLayout
       && this.actionRowItems.some(item => this.itemVisualLayout(item) === 'action' && !!this.actionRowItemLabel(item));
-  }
-
-  @HostBinding('class.app-menu-host--kind-fab')
-  protected get hostFabKindClass(): boolean {
-    return this.isFabKind;
   }
 
   @HostBinding('class.app-menu-host--draggable')
@@ -285,19 +253,9 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
     return `translate3d(${this.internalDragPosition.x}px, ${this.internalDragPosition.y}px, 0)`;
   }
 
-  @HostBinding('class.app-menu-host--kind-select')
-  protected get hostSelectKindClass(): boolean {
-    return this.kind === 'select';
-  }
-
   @HostBinding('class.app-menu-host--model-layout-tabs')
   protected get hostTabbedModelLayoutClass(): boolean {
     return this.isTabbedModelLayout || this.activeBranchTabbedModelLayout;
-  }
-
-  @HostBinding('class.app-menu-host--layout-desktop')
-  protected get hostDesktopLayoutClass(): boolean {
-    return this.resolvedLayout === 'desktop';
   }
 
   @HostBinding('class.app-menu-host--layout-mobile')
@@ -369,30 +327,14 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
       : bounds.bottom - rect.bottom;
     const configuredGap = Number(this.panelGapPx);
     const boundaryInset = Math.max(
-      AppMenuComponent.DESKTOP_MARGIN_PX,
+      APP_MENU_MARGIN_PX,
       Number.isFinite(configuredGap) ? Math.max(0, configuredGap) : 0
     );
     return `${Math.max(0, Math.floor(availableHeight - boundaryInset))}px`;
   }
 
-  @HostBinding('class.app-menu-host--trigger-field')
-  protected get hostTriggerFieldClass(): boolean {
-    return this.triggerLayout() === 'field';
-  }
-
-  @HostBinding('class.app-menu-host--trigger-pill')
-  protected get hostTriggerPillClass(): boolean {
-    return this.triggerLayout() === 'pill';
-  }
-
-  @HostBinding('class.app-menu-host--trigger-icon')
-  protected get hostTriggerIconClass(): boolean {
-    return this.triggerLayout() === 'icon';
-  }
-
   @HostListener('window:resize')
   protected onViewportResize(): void {
-    this.syncMobileViewport();
     this.clampDragPositionToViewport();
   }
 
@@ -484,52 +426,19 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
   }
 
   protected get resolvedLayout(): AppMenuResolvedLayout {
-    if (this.isBottomPanelMode) {
-      return 'desktop';
-    }
-    if (this.panelMode === 'sheet') {
-      return 'mobile';
-    }
-    if (this.panelMode === 'anchored') {
-      return 'desktop';
-    }
-    return this.isMobileViewport ? 'mobile' : 'desktop';
+    return appMenuMobileLayout(this.panelMode, this.isMobileViewport) ? 'mobile' : 'desktop';
   }
 
   protected get usesInlinePanel(): boolean {
     return this.isInlineGridLayout || (this.isTabbedModelLayout && !this.hasTrigger);
   }
 
-  protected get isInlineMenuKind(): boolean {
-    return this.kind === 'inline';
-  }
-
-  protected get isInlineRowLayout(): boolean {
-    return this.isInlineMenuKind && this.layout === 'row';
-  }
-
   protected get isInlineRowBig(): boolean {
     return this.isInlineRowLayout && this.actionRowItems.some(item => this.itemVisualLayout(item) === 'big');
   }
 
-  protected get isInlineGridLayout(): boolean {
-    return this.isInlineMenuKind && this.layout === 'grid';
-  }
-
-  protected get isFabKind(): boolean {
-    return this.kind === 'fab';
-  }
-
   private get canDrag(): boolean {
-    return this.draggable && this.isFabKind && !this.triggerDisabled();
-  }
-
-  protected get isSelectKind(): boolean {
-    return this.kind === 'select';
-  }
-
-  protected get isTabbedModelLayout(): boolean {
-    return this.model?.layout === 'tabs';
+    return this.dragEnabled && this.isFabKind && !this.triggerDisabled();
   }
 
   protected get activeBranchTabbedModelLayout(): boolean {
@@ -556,10 +465,6 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
     return this.panelMode === 'fixed';
   }
 
-  protected get isCustomTriggerAction(): boolean {
-    return this.trigger?.action === 'custom';
-  }
-
   protected get panelVisible(): boolean {
     if (this.isCustomTriggerAction) {
       return false;
@@ -572,21 +477,17 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
   }
 
   protected get resolvedOpenUp(): boolean {
-    if (this.resolvedLayout === 'mobile' || !this.panelVisible || this.usesInlinePanel || this.isBottomPanelMode) {
+    // The outlet already chose a direction using the real trigger and viewport.
+    if (this.panelDockToHost || this.resolvedLayout === 'mobile' || !this.panelVisible
+        || this.usesInlinePanel || this.isBottomPanelMode || this.openUp) {
       return this.openUp;
-    }
-    if (this.openUp) {
-      return true;
     }
     const rect = this.hostRect();
     if (!rect) {
       return false;
     }
     const bounds = this.layoutBounds();
-    const spaceAbove = Math.max(0, rect.top - bounds.top - AppMenuComponent.DESKTOP_MARGIN_PX);
-    const spaceBelow = Math.max(0, bounds.bottom - rect.bottom - AppMenuComponent.DESKTOP_MARGIN_PX);
-    const estimatedHeight = this.estimatedPanelHeight();
-    return spaceBelow < estimatedHeight && spaceAbove > spaceBelow;
+    return appMenuOpensUp(rect, bounds, this.estimatedPanelHeight());
   }
 
   protected get resolvedPanelAlign(): 'start' | 'end' {
@@ -604,35 +505,23 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
     if (startOverflow !== endOverflow) {
       return startOverflow < endOverflow ? 'start' : 'end';
     }
-    const spaceRight = Math.max(0, bounds.right - rect.left - AppMenuComponent.DESKTOP_MARGIN_PX);
-    const spaceLeft = Math.max(0, rect.right - bounds.left - AppMenuComponent.DESKTOP_MARGIN_PX);
-    if (spaceRight >= estimatedWidth) {
-      return 'start';
-    }
-    if (spaceLeft >= estimatedWidth) {
-      return 'end';
-    }
-    return spaceRight >= spaceLeft ? 'start' : 'end';
+    return appMenuAlignment(rect, bounds, estimatedWidth);
   }
 
-  protected guideItemIds(): string {
-    return appMenuGuideItemIds(this.items, this.model, this.groups);
+  protected get menuGroups(): readonly AppMenuGroup<TId, TContext>[] {
+    return this.model?.groups ?? [];
   }
 
-  protected get menuNodes(): readonly AppMenuGroup<TId, TContext>[] {
-    return appMenuModelGroups(this.model, this.groups);
-  }
-
-  protected get hasMenuNodes(): boolean {
-    return this.menuNodes.length > 0;
+  protected get hasMenuGroups(): boolean {
+    return this.menuGroups.length > 0;
   }
 
   protected get tabsGroups(): readonly AppMenuGroup<TId, TContext>[] {
     const model = this.currentMenuModel();
     if (model?.layout === 'tabs') {
-      return appMenuModelGroups(model, this.currentMenuGroupFallback());
+      return model.groups ?? [];
     }
-    return this.menuNodes;
+    return this.menuGroups;
   }
 
   protected get hasTabsGroups(): boolean {
@@ -657,7 +546,7 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
       return this.items;
     }
     const items: AppMenuItem<TId, TContext>[] = [];
-    for (const node of this.menuNodes) {
+    for (const node of this.menuGroups) {
       items.push(...this.groupItems(node));
     }
     return items;
@@ -712,116 +601,11 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
     return this.i18n.translateParams('menu.selection.maximum', { count: max });
   }
 
-  protected triggerLabel(): string {
-    const configuredLabel = `${this.resolveLiveValue(this.trigger?.label) ?? ''}`.trim();
-    return configuredLabel || this.modelSummary().label || this.defaultSelectTriggerLabel();
+  protected override triggerDisabled(): boolean {
+    return this.disabled || this.controlDisabled || super.triggerDisabled();
   }
 
-  protected usesDefaultSelectTriggerLabel(): boolean {
-    const configuredLabel = `${this.resolveLiveValue(this.trigger?.label) ?? ''}`.trim();
-    const summaryLabel = this.modelSummary().label;
-    return !configuredLabel && !summaryLabel && Boolean(this.defaultSelectTriggerLabel());
-  }
-
-  protected triggerIcon(): string {
-    return appMenuTriggerIcon(this.trigger, this.open, this.isFabKind, this.isSelectLikeTrigger(), this.triggerLayout());
-  }
-
-  protected triggerImageUrl(): string {
-    return appMenuTriggerImageUrl(this.trigger);
-  }
-
-  protected triggerImageAlt(): string {
-    return appMenuTriggerImageAlt(this.trigger, () => this.triggerLabel());
-  }
-
-  protected triggerImageFallback(): string {
-    return appMenuTriggerImageFallback(this.trigger, () => this.triggerLabel());
-  }
-
-  protected isSymbolIcon(icon: string | null | undefined): boolean {
-    return `${icon ?? ''}`.trim().length === 1;
-  }
-
-  protected triggerTrailingIcon(): string {
-    return appMenuTriggerTrailingIcon(this.trigger, this.open, this.isCustomTriggerAction, this.isSelectLikeTrigger(), this.triggerLayout());
-  }
-
-  protected triggerCaretRotates(): boolean {
-    return !this.isCustomTriggerAction && this.isSelectLikeTrigger();
-  }
-
-  protected triggerAriaLabel(): string {
-    const configured = `${this.resolveLiveValue(this.trigger?.ariaLabel) ?? ''}`.trim();
-    if (configured) {
-      return configured;
-    }
-    const label = this.triggerLabel();
-    if (label) {
-      return this.open ? `Close ${label}` : `Open ${label}`;
-    }
-    return this.open ? this.i18n.translate('close.menu') : this.i18n.translate('menu.open.aria');
-  }
-
-  protected triggerAriaHasPopup(): string | null {
-    return this.isCustomTriggerAction ? 'dialog' : 'menu';
-  }
-
-  protected triggerDisabled(): boolean {
-    return this.disabled || this.controlDisabled || this.resolveBoolean(this.trigger?.disabled);
-  }
-
-  protected triggerPalette(): AppMenuPalette {
-    return this.trigger?.palette ?? 'default';
-  }
-
-  protected triggerPaletteClass(): string {
-    return this.paletteClass(this.triggerPalette());
-  }
-
-  protected triggerLayout(): AppMenuTriggerLayout {
-    if (this.trigger?.layout) {
-      return this.trigger.layout;
-    }
-    if (!this.hasTrigger) {
-      return 'default';
-    }
-    if (this.isFabKind) {
-      return 'icon';
-    }
-    return this.isSelectLikeTrigger() ? 'pill' : 'default';
-  }
-
-  protected hasTriggerCounter(): boolean {
-    return this.counterVisible(this.triggerCounter());
-  }
-
-  protected triggerCounterLabel(): string {
-    return this.counterLabel(this.triggerCounter());
-  }
-
-  protected triggerCounterKey(): string {
-    return 'trigger';
-  }
-
-  private isSelectLikeTrigger(): boolean {
-    return this.isSelectKind || this.isTabbedModelLayout;
-  }
-
-  private defaultSelectTriggerLabel(): string {
-    return this.isSelectLikeTrigger() && this.triggerLayout() !== 'icon' && this.trigger?.hideLabel !== true
-      ? 'select.option'
-      : '';
-  }
-
-  private triggerCounter(): AppMenuCounter | AppMenuCounterValue | null {
-    const configuredCounter = this.trigger?.counter;
-    if (configuredCounter !== null && configuredCounter !== undefined) {
-      return configuredCounter;
-    }
-    return this.modelSummary().counter
-      ?? appMenuAlertCounter(this.items, this.model, this.groups);
-  }
+  protected readonly triggerCounterKey = 'trigger';
 
   protected toggleMenu(event: Event): void {
     event.preventDefault();
@@ -880,15 +664,10 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
       sourceEvent: event
     };
     this.activeDrag = drag;
-    const activationDelayMs = this.normalizedDragActivationDelayMs();
-    if (activationDelayMs === 0) {
+    this.dragActivationTimer = setTimeout(() => {
+      this.dragActivationTimer = null;
       this.activateDrag(drag);
-    } else {
-      this.dragActivationTimer = setTimeout(() => {
-        this.dragActivationTimer = null;
-        this.activateDrag(drag);
-      }, activationDelayMs);
-    }
+    }, 350);
     event.preventDefault();
     this.changeDetectorRef.markForCheck();
   }
@@ -928,11 +707,6 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
       moved: drag.moved,
       sourceEvent: event
     });
-  }
-
-  private normalizedDragActivationDelayMs(): number {
-    const delayMs = Math.trunc(Number(this.dragActivationDelayMs));
-    return Number.isFinite(delayMs) ? Math.max(0, delayMs) : 0;
   }
 
   private clearDragActivationTimer(): void {
@@ -982,7 +756,7 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
     if (typeof window === 'undefined') {
       return position;
     }
-    const margin = AppMenuComponent.DESKTOP_MARGIN_PX;
+    const margin = APP_MENU_MARGIN_PX;
     return {
       x: Math.round(Math.min(
         window.innerWidth - margin - baseRect.right,
@@ -1212,102 +986,82 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
     return item.kind === 'select-trigger';
   }
 
-  protected isLabeledActionRowItem(item: AppMenuItem<TId, TContext>): boolean {
+  protected isLabeledActionRowItem(item: AppMenuItem<TId, TContext>, layout: AppMenuItemLayout, label: string): boolean {
     return this.isOnOffToggle(item)
-      || this.itemVisualLayout(item) === 'big'
+      || layout === 'big'
       || (this.isSelectTriggerItem(item) && !(this.kind === 'inline' && item.compactOnMobile && this.isMobileViewport))
-      || this.itemVisualLayout(item) === 'pill'
-      || (this.itemVisualLayout(item) === 'action' && !!this.actionRowItemLabel(item));
-  }
-
-  protected isActionLayoutItem(item: AppMenuItem<TId, TContext>): boolean {
-    return item.layout === 'action';
-  }
-
-  protected isImageLayoutItem(item: AppMenuItem<TId, TContext>): boolean {
-    return this.itemVisualLayout(item) === 'image';
-  }
-
-  protected isImageStackLayoutItem(item: AppMenuItem<TId, TContext>): boolean {
-    return this.itemVisualLayout(item) === 'image-stack';
+      || layout === 'pill'
+      || (layout === 'action' && !!label);
   }
 
   protected isIconLayoutItem(item: AppMenuItem<TId, TContext>): boolean {
     return this.itemVisualLayout(item) === 'icon';
   }
 
-  protected actionRowItemIcon(item: AppMenuItem<TId, TContext>): string {
-    if (this.isActionRowItemOpen(item)) {
+  protected actionRowItemIcon(item: AppMenuItem<TId, TContext>, open: boolean, labelled: boolean, nested: boolean, active: boolean): string {
+    if (open) {
       const openIcon = `${this.resolveLiveValue(item.closeIcon ?? item.openIcon) ?? ''}`.trim();
       if (openIcon) {
         return openIcon;
       }
-      if (!this.isLabeledActionRowItem(item) && this.hasNestedItems(item)) {
+      if (!labelled && nested) {
         return 'close';
       }
     }
     return this.itemIcon(item) || (this.isOnOffToggle(item)
-      ? (this.isItemActive(item) ? 'toggle_on' : 'toggle_off') : '');
+      ? (active ? 'toggle_on' : 'toggle_off') : '');
   }
 
-  protected actionRowItemImageUrl(item: AppMenuItem<TId, TContext>): string {
-    return this.itemImageUrl(item);
+  private actionRowItemImageStack(item: AppMenuItem<TId, TContext>) {
+    const stack = this.resolveLiveValue(item.imageStack);
+    if (!Array.isArray(stack)) return [];
+    const limit = Math.max(1, Math.trunc(Number(this.resolveLiveValue(item.imageStackMaxVisible)) || stack.length));
+    return stack.slice(0, limit).map((image: AppMenuImageStackItem) => {
+      const url = `${this.resolveLiveValue(image.imageUrl) ?? ''}`.trim();
+      return {
+        id: image.id, url,
+        alt: url ? `${this.resolveLiveValue(image.imageAlt) ?? ''}`.trim() : '',
+        fallback: url ? '' : `${this.resolveLiveValue(image.imageFallback) ?? ''}`.trim()
+      };
+    });
   }
 
-  protected actionRowItemImageAlt(item: AppMenuItem<TId, TContext>): string {
-    return this.itemImageAlt(item);
-  }
-
-  protected actionRowItemImageFallback(item: AppMenuItem<TId, TContext>): string {
-    return this.itemImageFallback(item);
-  }
-
-  protected actionRowItemImageStack(item: AppMenuItem<TId, TContext>): readonly AppMenuImageStackItem[] {
-    const resolvedStack = this.resolveLiveValue(item.imageStack) ?? [];
-    const stack = Array.isArray(resolvedStack) ? resolvedStack : [];
-    const maxVisible = Math.max(1, Math.trunc(Number(this.resolveLiveValue(item.imageStackMaxVisible)) || stack.length || 1));
-    return stack.slice(0, maxVisible);
-  }
-
-  protected actionRowStackImageUrl(image: AppMenuImageStackItem): string {
-    return `${this.resolveLiveValue(image.imageUrl) ?? ''}`.trim();
-  }
-
-  protected actionRowStackImageAlt(image: AppMenuImageStackItem): string {
-    return `${this.resolveLiveValue(image.imageAlt) ?? ''}`.trim();
-  }
-
-  protected actionRowStackImageFallback(image: AppMenuImageStackItem): string {
-    return `${this.resolveLiveValue(image.imageFallback) ?? ''}`.trim();
-  }
-
-  protected actionRowItemLabel(item: AppMenuItem<TId, TContext>): string {
+  protected actionRowItemLabel(item: AppMenuItem<TId, TContext>, active?: boolean): string {
     return this.itemLabel(item) || (this.isOnOffToggle(item)
-      ? (this.isItemActive(item) ? 'on' : 'off') : '');
+      ? ((active ?? this.isItemActive(item)) ? 'on' : 'off') : '');
   }
 
-  protected actionRowItemDetail(item: AppMenuItem<TId, TContext>): string {
-    const summary = this.actionRowItemModelSummary(item);
-    if (summary.label) {
-      return summary.label;
-    }
-    return this.itemDetail(item) || this.itemDescription(item);
-  }
-
-  protected hasActionRowItemSummaryCounter(item: AppMenuItem<TId, TContext>): boolean {
-    return this.counterVisible(this.actionRowItemModelSummary(item).counter);
-  }
-
-  protected actionRowItemSummaryCounterLabel(item: AppMenuItem<TId, TContext>): string {
-    return this.counterLabel(this.actionRowItemModelSummary(item).counter);
-  }
-
-  protected actionRowItemSummaryCounterKey(item: AppMenuItem<TId, TContext>): string {
-    return `${this.itemCounterKey(item)}:summary`;
-  }
-
-  protected actionRowItemAriaLabel(item: AppMenuItem<TId, TContext>): string | null {
-    return this.itemAriaLabel(item) ?? (this.actionRowItemLabel(item) || null);
+  protected actionView(item: AppMenuItem<TId, TContext>, atLimit: boolean, big: boolean) {
+    const layout = this.itemVisualLayout(item);
+    const active = this.isItemActive(item);
+    const label = this.actionRowItemLabel(item, active);
+    const labelled = this.isLabeledActionRowItem(item, layout, label);
+    const open = this.isActionRowItemOpen(item);
+    const nested = this.hasNestedItems(item);
+    const progress = this.itemProgressState(item);
+    const summary = big ? this.actionRowItemModelSummary(item) : null;
+    const summaryCount = summary ? appMenuVisibleCounterLabel(summary.counter) : '';
+    const count = this.itemCounterLabel(item);
+    const key = count || summaryCount ? this.itemCounterKey(item) : '';
+    const showImage = layout === 'image' || (!big && labelled && !!label);
+    const image = showImage ? this.itemImageUrl(item) : '';
+    return {
+      layout, active, label, labelled, open, nested, progress, summaryCount, count, image,
+      alt: image ? this.itemImageAlt(item, label) : '',
+      fallback: showImage ? this.itemImageFallback(item, image, label) : '',
+      stack: layout === 'image-stack' ? this.actionRowItemImageStack(item) : null,
+      icon: this.actionRowItemIcon(item, open, labelled, nested, active),
+      aria: this.itemAriaLabel(item) ?? (label || null),
+      disabled: this.isItemDisabled(item, atLimit, active),
+      detail: big ? summary?.label || this.itemDetail(item) || this.itemDescription(item) : '',
+      onOff: this.isOnOffToggle(item),
+      toggle: labelled && !big && this.showActionRowToggleIndicator(item),
+      shape: progress ? this.itemProgressShape(item, labelled) : 'circle' as const,
+      tone: progress ? this.itemProgressTone(item) : 'default' as const,
+      durationMs: progress ? this.itemProgressDurationMs(item) : 0,
+      pulse: !!count && this.isCounterPulsing(key),
+      summaryPulse: !!summaryCount && this.isCounterPulsing(`${key}:summary`)
+    };
   }
 
   protected itemProgressState(item: AppMenuItem<TId, TContext>): IndicatorState | null {
@@ -1319,8 +1073,8 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
     return this.resolveLiveValue(item.progress?.tone) ?? 'default';
   }
 
-  protected itemProgressShape(item: AppMenuItem<TId, TContext>): IndicatorShape {
-    return item.progress?.shape ?? (this.isLabeledActionRowItem(item) ? 'button' : 'circle');
+  protected itemProgressShape(item: AppMenuItem<TId, TContext>, labelled: boolean): IndicatorShape {
+    return item.progress?.shape ?? (labelled ? 'button' : 'circle');
   }
 
   protected itemProgressDurationMs(item: AppMenuItem<TId, TContext>): number {
@@ -1328,41 +1082,44 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
     return Number.isFinite(durationMs) && durationMs > 0 ? durationMs : 3000;
   }
 
-  protected itemProgressPerimeter(item: AppMenuItem<TId, TContext>): number {
-    const perimeter = Number(this.resolveLiveValue(item.progress?.perimeter));
-    return Number.isFinite(perimeter) && perimeter > 0 ? perimeter : 100;
-  }
-
   protected get menuHeaderActions(): readonly AppMenuItem<TId, TContext>[] {
     return this.currentMenuModel()?.headerActions ?? [];
   }
 
-  protected branchHeaderActions(item: AppMenuItem<TId, TContext>): readonly AppMenuItem<TId, TContext>[] {
-    return item.headerActions ?? [];
-  }
-
-  protected itemHeaderActions(item: AppMenuItem<TId, TContext>): readonly AppMenuItem<TId, TContext>[] {
-    return item.headerActions ?? [];
-  }
-
-  protected itemRole(item: AppMenuItem<TId, TContext>): string {
-    switch (item.kind ?? 'action') {
-      case 'radio':
-        return 'menuitemradio';
-      case 'checkbox':
-      case 'toggle':
-        return 'menuitemcheckbox';
-      default:
-        return 'menuitem';
-    }
-  }
-
-  protected groupPalette(group: AppMenuGroup<TId, TContext>): AppMenuPalette {
-    return group.palette ?? 'default';
-  }
-
-  protected groupPaletteClass(group: AppMenuGroup<TId, TContext>): string {
-    return this.paletteClass(this.groupPalette(group));
+  protected optionView(item: AppMenuItem<TId, TContext>, atLimit: boolean, group?: AppMenuGroup<TId, TContext>) {
+    const selected = this.isItemActive(item);
+    const checkedRole = CHECKED_ROLES[item.kind ?? 'action'];
+    const label = this.itemLabel(item);
+    const layout = this.itemVisualLayout(item);
+    const count = this.itemCounterLabel(item);
+    const list = !group;
+    const tile = group && this.isInlineGridLayout;
+    const image = list ? this.itemImageUrl(item) : '';
+    const fallback = list ? this.itemImageFallback(item, image, label) : '';
+    const nested = list && this.hasNestedItems(item);
+    const href = list ? this.itemHref(item) : '';
+    const removable = list && !href && this.isItemRemovable(item);
+    const badge = list ? this.itemHeaderBadgeLabel(item) : '';
+    return {
+      item, selected, label, layout, count,
+      gridColumn: tile ? this.itemGridColumn(item) : null,
+      toggle: !list && !tile && this.showTabsItemToggle(item),
+      role: checkedRole ?? 'menuitem', checked: checkedRole ? selected : null,
+      disabled: this.isItemDisabled(item, atLimit, selected),
+      description: this.itemDescription(item),
+      aria: this.itemAriaLabel(item),
+      pulse: !!count && this.isCounterPulsing(this.itemCounterKey(item, group)),
+      image, fallback, nested, href, removable, badge,
+      badgePulse: !!badge && this.isCounterPulsing(this.itemHeaderBadgeKey(item)),
+      alt: image ? this.itemImageAlt(item, label) : '',
+      icon: image || fallback || (tile && item.segments?.length) ? '' : this.itemIcon(item),
+      detail: list ? this.itemDetail(item) : '',
+      check: list && selected && !nested && this.showItemCheck(item),
+      target: href ? this.itemTarget(item) : null,
+      rel: href ? this.itemRel(item) : null,
+      removeLabel: removable ? this.itemRemoveAriaLabel(item, label) : '',
+      removeIcon: removable ? this.itemRemoveIcon(item) : ''
+    };
   }
 
   protected groupLabel(group: AppMenuGroup<TId, TContext>): string {
@@ -1373,9 +1130,18 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
     return `${this.resolveLiveValue(group.icon) ?? ''}`.trim();
   }
 
-  protected groupAriaLabel(group: AppMenuGroup<TId, TContext>): string | null {
-    const ariaLabel = `${this.resolveLiveValue(group.ariaLabel) ?? this.groupLabel(group)}`.trim();
-    return ariaLabel || null;
+  protected gridHeading(group: AppMenuGroup<TId, TContext>) {
+    const label = this.groupLabel(group);
+    const aria = `${this.resolveLiveValue(group.ariaLabel) ?? label}`.trim();
+    return { label, aria: aria || null, icon: this.groupIcon(group) };
+  }
+
+  protected headerActionView(item: AppMenuItem<TId, TContext>, atLimit: boolean) {
+    const label = this.itemLabel(item);
+    const active = this.isItemActive(item);
+    const aria = this.itemAriaLabel(item);
+    return { label, active, aria, title: aria || label, icon: this.itemIcon(item),
+      disabled: this.isItemDisabled(item, atLimit, active) };
   }
 
   protected groupItems(group: AppMenuGroup<TId, TContext>): readonly AppMenuItem<TId, TContext>[] {
@@ -1389,21 +1155,12 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
     return this.currentTabbedModelLayout && this.filterable === true;
   }
 
-  protected showTabsBar(): boolean {
-    return this.visibleTabsGroups.length > 1;
-  }
-
-  protected activeTabsGroup(): AppMenuGroup<TId, TContext> | null {
-    const groups = this.visibleTabsGroups;
+  protected activeTabsGroup(groups = this.visibleTabsGroups): AppMenuGroup<TId, TContext> | null {
     if (groups.length === 0) {
       return null;
     }
     return groups.find(group => group.id === this.activeTabsGroupId)
       ?? this.defaultTabsGroup(groups);
-  }
-
-  protected isTabsGroupActive(group: AppMenuGroup<TId, TContext>): boolean {
-    return this.activeTabsGroup()?.id === group.id;
   }
 
   protected selectTabsGroup(group: AppMenuGroup<TId, TContext>, event: Event): void {
@@ -1425,48 +1182,44 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
     this.syncActiveTabsGroup();
   }
 
-  protected tabsGroupItems(group: AppMenuGroup<TId, TContext>): readonly AppMenuItem<TId, TContext>[] {
-    return this.groupItems(group);
-  }
-
   protected isTabsIconList(group: AppMenuGroup<TId, TContext> | null): boolean {
     if (!group) {
       return false;
     }
-    const items = this.tabsGroupItems(group).filter(item => !this.isDivider(item) && !this.isSection(item));
+    const items = this.groupItems(group).filter(item => !this.isDivider(item) && !this.isSection(item));
     return items.length > 0 && items.every(item => this.isIconLayoutItem(item));
   }
 
-  protected tabsColumnCount(): string | null {
-    const columns = this.autoTabsColumnCount();
-    return columns === null ? null : `${columns}`;
-  }
-
-  protected tabsGroupSelectedCount(group: AppMenuGroup<TId, TContext>): number {
-    return this.groupItems(this.sourceTabsGroup(group)).filter(item => this.isItemActive(item)).length;
-  }
-
-  protected itemLabelFilterParts(item: AppMenuItem<TId, TContext>): readonly AppMenuFilterTextPart[] {
-    return this.filterTextParts(this.itemLabel(item));
-  }
-
-  protected hasVisibleTabsItems(group: AppMenuGroup<TId, TContext>): boolean {
-    return this.tabsGroupItems(group).length > 0;
-  }
-
-  protected tabsId(group: AppMenuGroup<TId, TContext>): string {
-    return `app-menu-tab-${this.safeDomId(group.id)}`;
-  }
-
-  protected tabsPanelId(group: AppMenuGroup<TId, TContext>): string {
-    return `app-menu-tab-panel-${this.safeDomId(group.id)}`;
+  protected tabsView() {
+    const groups = this.visibleTabsGroups;
+    const active = this.activeTabsGroup(groups);
+    const iconList = this.isTabsIconList(active);
+    const id = active ? this.safeDomId(active.id) : '';
+    // Counts include filtered-out choices. Index the source once for all tabs.
+    const sources = groups.length > 1 && this.tabsFilterText
+      ? new Map(this.tabsGroups.map(group => [group.id, group])) : null;
+    const tabs = groups.length > 1 ? groups.map(group => {
+      const key = group === active ? id : this.safeDomId(group.id);
+      let count = 0;
+      for (const item of this.groupItems(sources?.get(group.id) ?? group)) {
+        if (this.isItemActive(item)) count++;
+      }
+      return { group, count, id: `app-menu-tab-${key}`, panel: `app-menu-tab-panel-${key}`,
+        icon: this.groupIcon(group), label: this.groupLabel(group) };
+    }) : [];
+    return {
+      active, headers: tabs, iconList,
+      panel: `app-menu-tab-panel-${id}`, labelledBy: tabs.length ? `app-menu-tab-${id}` : null,
+      columns: active && !iconList ? this.autoTabsColumnCount(active) : null,
+      filterable: this.isTabsFilterable()
+    };
   }
 
   private groupedDropdownItems(): readonly AppMenuItem<TId, TContext>[] {
-    if (this.isInlineGridLayout || !this.hasMenuNodes) {
+    if (this.isInlineGridLayout || !this.hasMenuGroups) {
       return [];
     }
-    return this.groupedMenuItems(this.menuNodes);
+    return this.groupedMenuItems(this.menuGroups);
   }
 
   private groupedMenuItems(groups: readonly AppMenuGroup<TId, TContext>[]): readonly AppMenuItem<TId, TContext>[] {
@@ -1498,22 +1251,6 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
     return items;
   }
 
-  protected itemPalette(item: AppMenuItem<TId, TContext>): AppMenuPalette {
-    return item.palette ?? 'default';
-  }
-
-  protected togglePaletteClass(item: AppMenuItem<TId, TContext>): string {
-    return item.togglePalette ? this.paletteClass(item.togglePalette) : '';
-  }
-
-  protected itemPaletteClass(item: AppMenuItem<TId, TContext>): string {
-    return this.paletteClass(this.itemPalette(item));
-  }
-
-  protected itemSurface(item: AppMenuItem<TId, TContext>): AppMenuItemSurface {
-    return item.surface ?? 'plain';
-  }
-
   protected itemVisualLayout(item: AppMenuItem<TId, TContext>): AppMenuItemLayout {
     if (this.kind === 'inline' && item.compactOnMobile && this.isMobileViewport) {
       return 'default';
@@ -1541,26 +1278,13 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
     return `${this.resolveLiveValue(item.imageUrl) ?? ''}`.trim();
   }
 
-  protected itemImageAlt(item: AppMenuItem<TId, TContext>): string {
-    return `${this.resolveLiveValue(item.imageAlt) ?? this.itemLabel(item)}`.trim();
+  protected itemImageAlt(item: AppMenuItem<TId, TContext>, label: string): string {
+    return `${this.resolveLiveValue(item.imageAlt) ?? label}`.trim();
   }
 
-  protected itemImageFallback(item: AppMenuItem<TId, TContext>): string {
+  private itemImageFallback(item: AppMenuItem<TId, TContext>, image: string, label: string): string {
     const configured = `${this.resolveLiveValue(item.imageFallback) ?? ''}`.trim();
-    return configured || (this.itemImageUrl(item)
-      ? appMenuImageLabelFallback(this.itemLabel(item))
-      : '');
-  }
-
-  protected revealImageFallback(event: Event): void {
-    const image = event.currentTarget;
-    if (!(image instanceof HTMLImageElement)) {
-      return;
-    }
-    image.hidden = true;
-    image.parentElement
-      ?.querySelector<HTMLElement>('[data-app-menu-image-fallback]')
-      ?.removeAttribute('hidden');
+    return configured || (image ? appMenuImageLabelFallback(label) : '');
   }
 
   protected hideImageFallback(event: Event): void {
@@ -1572,10 +1296,6 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
     image.parentElement
       ?.querySelector<HTMLElement>('[data-app-menu-image-fallback]')
       ?.setAttribute('hidden', '');
-  }
-
-  protected itemIconKind(item: AppMenuItem<TId, TContext>): AppMenuIconKind {
-    return item.iconKind ?? 'material';
   }
 
   protected itemGridColumn(item: AppMenuItem<TId, TContext>): string | null {
@@ -1596,20 +1316,8 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
 
   protected showItemCheck(item: AppMenuItem<TId, TContext>): boolean {
     const configured = this.resolveLiveValue(item.showCheck);
-    if (configured !== null && configured !== undefined) {
-      return configured === true && this.isItemActive(item) && !this.hasNestedItems(item);
-    }
-    if (((this.isDropdownListKind && !this.currentTabbedModelLayout) || (this.isInlineRowLayout && !this.currentTabbedModelLayout)) && item.kind === 'radio') {
-      return false;
-    }
-    return this.isItemActive(item) && !this.hasNestedItems(item);
-  }
-
-  protected isItemChecked(item: AppMenuItem<TId, TContext>): boolean | null {
-    if ((item.kind ?? 'action') !== 'radio' && item.kind !== 'checkbox' && item.kind !== 'toggle') {
-      return null;
-    }
-    return this.isItemActive(item);
+    return configured ?? !(item.kind === 'radio' && !this.currentTabbedModelLayout
+      && (this.isDropdownListKind || this.isInlineRowLayout));
   }
 
   protected isToggleItem(item: AppMenuItem<TId, TContext>): boolean {
@@ -1628,8 +1336,9 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
     return this.currentModelMaxSelected() !== 1 && (item.kind === 'checkbox' || item.kind === 'toggle');
   }
 
-  protected isItemDisabled(item: AppMenuItem<TId, TContext>): boolean {
-    return this.disabled || this.controlDisabled || this.resolveBoolean(item.disabled) || this.isMaxSelectedLimitDisablingItem(item);
+  protected isItemDisabled(item: AppMenuItem<TId, TContext>, atLimit?: boolean, active?: boolean): boolean {
+    if (this.disabled || this.controlDisabled || this.resolveBoolean(item.disabled)) return true;
+    return this.isMultiSelectItem(item) && (atLimit ?? this.selectionLimitReached()) && !(active ?? this.isItemActive(item));
   }
 
   protected isItemRemovable(item: AppMenuItem<TId, TContext>): boolean {
@@ -1640,12 +1349,11 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
     return `${this.resolveLiveValue(item.removeIcon) ?? 'close'}`.trim() || 'close';
   }
 
-  protected itemRemoveAriaLabel(item: AppMenuItem<TId, TContext>): string {
+  protected itemRemoveAriaLabel(item: AppMenuItem<TId, TContext>, label: string): string {
     const configured = `${this.resolveLiveValue(item.removeAriaLabel) ?? ''}`.trim();
     if (configured) {
       return configured;
     }
-    const label = this.itemLabel(item);
     return label ? `Remove ${label}` : 'Remove item';
   }
 
@@ -1666,16 +1374,15 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
     return item.kind === 'rate';
   }
 
-  protected itemRateConfig(item: AppMenuItem<TId, TContext>): AppMenuRateConfig | null {
-    if (!this.isRateItem(item)) {
-      return null;
-    }
-    return {
+  protected rateView(item: AppMenuItem<TId, TContext>) {
+    const disabled = this.isItemDisabled(item);
+    const config: AppMenuRateConfig = {
       ...(item.rateConfig ?? {}),
       value: this.rateItemValue(item),
-      readonly: this.isItemDisabled(item) || (item.rateConfig?.readonly ?? false),
+      readonly: disabled || (item.rateConfig?.readonly ?? false),
       dock: null
     };
+    return { disabled, config };
   }
 
   private rateItemValue(item: AppMenuItem<TId, TContext>): number | null {
@@ -1766,10 +1473,6 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
     ) ?? null;
   }
 
-  private sourceTabsGroup(group: AppMenuGroup<TId, TContext>): AppMenuGroup<TId, TContext> {
-    return this.tabsGroups.find(candidate => candidate.id === group.id) ?? group;
-  }
-
   private currentItemById(id: TId): AppMenuItem<TId, TContext> | null {
     return this.findItemById(this.actionRowItems, id);
   }
@@ -1794,12 +1497,10 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
   }
 
   private itemMatchesFilter(item: AppMenuItem<TId, TContext>, query: string): boolean {
-    return [
-      this.translatedFilterText(this.itemIcon(item)),
-      this.translatedFilterText(this.itemLabel(item)),
-      this.translatedFilterText(this.itemDescription(item)),
-      this.translatedFilterText(this.itemDetail(item))
-    ].some(value => this.normalizedText(value).includes(query));
+    return normalizedText(this.translatedFilterText(this.itemLabel(item))).includes(query)
+      || normalizedText(this.translatedFilterText(this.itemIcon(item))).includes(query)
+      || normalizedText(this.translatedFilterText(this.itemDescription(item))).includes(query)
+      || normalizedText(this.translatedFilterText(this.itemDetail(item))).includes(query);
   }
 
   private translatedFilterText(value: string): string {
@@ -1807,37 +1508,8 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
     return this.i18n.translate(value);
   }
 
-  private filterTextParts(value: string): readonly AppMenuFilterTextPart[] {
-    const text = this.translatedFilterText(value);
-    const query = this.normalizedFilterText();
-    if (!query) {
-      return [{ text, match: false }];
-    }
-    const normalizedText = this.normalizedText(text);
-    const parts: AppMenuFilterTextPart[] = [];
-    let offset = 0;
-    let index = normalizedText.indexOf(query, offset);
-    while (index >= 0) {
-      if (index > offset) {
-        parts.push({ text: text.slice(offset, index), match: false });
-      }
-      const nextOffset = index + query.length;
-      parts.push({ text: text.slice(index, nextOffset), match: true });
-      offset = nextOffset;
-      index = normalizedText.indexOf(query, offset);
-    }
-    if (offset < text.length) {
-      parts.push({ text: text.slice(offset), match: false });
-    }
-    return parts.length > 0 ? parts : [{ text, match: false }];
-  }
-
   private normalizedFilterText(): string {
-    return this.normalizedText(this.tabsFilterText);
-  }
-
-  private normalizedText(value: unknown): string {
-    return `${value ?? ''}`.trim().toLowerCase();
+    return normalizedText(this.tabsFilterText);
   }
 
   protected itemHref(item: AppMenuItem<TId, TContext>): string {
@@ -1854,49 +1526,20 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
     return rel || null;
   }
 
-  protected hasItemSegments(item: AppMenuItem<TId, TContext>): boolean {
-    return (item.segments?.length ?? 0) > 0;
-  }
-
-  protected itemSegments(item: AppMenuItem<TId, TContext>): readonly AppMenuSegment[] {
-    return item.segments ?? [];
-  }
-
-  protected segmentPaletteClass(segment: AppMenuSegment): string {
-    return this.paletteClass(segment.palette ?? 'default');
-  }
-
-  protected segmentLabel(segment: AppMenuSegment): string {
-    return `${this.resolveLiveValue(segment.label) ?? ''}`.trim();
-  }
-
-  protected segmentDescription(segment: AppMenuSegment): string {
-    return `${this.resolveLiveValue(segment.description) ?? ''}`.trim();
-  }
-
-  protected segmentIcon(segment: AppMenuSegment): string {
-    return `${this.resolveLiveValue(segment.icon) ?? ''}`.trim();
-  }
-
-  protected hasItemCounter(item: AppMenuItem<TId, TContext>): boolean {
-    return this.counterVisible(this.itemCounter(item));
-  }
-
-  protected hasItemHeaderBadge(item: AppMenuItem<TId, TContext>): boolean {
-    return this.counterVisible(item.headerBadge ?? null);
-  }
-
-  protected hasItemBody(item: AppMenuItem<TId, TContext>): boolean {
-    return !!this.itemDescription(item)
-      || (!!this.itemDetail(item) && this.itemVisualLayout(item) === 'pill');
+  protected segmentView(segment: AppMenuSegment) {
+    return {
+      label: `${this.resolveLiveValue(segment.label) ?? ''}`.trim(),
+      description: `${this.resolveLiveValue(segment.description) ?? ''}`.trim(),
+      icon: `${this.resolveLiveValue(segment.icon) ?? ''}`.trim()
+    };
   }
 
   protected itemCounterLabel(item: AppMenuItem<TId, TContext>): string {
-    return this.counterLabel(this.itemCounter(item));
+    return appMenuVisibleCounterLabel(this.itemCounter(item));
   }
 
   protected itemHeaderBadgeLabel(item: AppMenuItem<TId, TContext>): string {
-    return this.counterLabel(item.headerBadge ?? null);
+    return appMenuVisibleCounterLabel(item.headerBadge);
   }
 
   protected itemCounterKey(item: AppMenuItem<TId, TContext>, group?: AppMenuGroup<TId, TContext>): string {
@@ -1908,20 +1551,8 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
     return `${this.itemCounterKey(item, group)}:header-badge`;
   }
 
-  protected isCounterPulsing(key: string): boolean {
-    return this.pulsingCounterKeys.has(key);
-  }
-
-  protected trackByItemId(index: number, item: AppMenuItem<TId, TContext>): string {
-    return `${item.kind ?? 'action'}:${item.id || index}`;
-  }
-
-  protected trackByGroupId(index: number, group: AppMenuGroup<TId, TContext>): string {
-    return `${group.id || index}`;
-  }
-
-  protected trackBySegmentId(index: number, segment: AppMenuSegment): string {
-    return `${segment.id || index}`;
+  private isCounterPulsing(key: string): boolean {
+    return this.counterPulseTimers[key] !== undefined;
   }
 
   private setOpen(open: boolean): void {
@@ -1986,14 +1617,6 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
     return `${value || 'group'}`.replace(/[^a-zA-Z0-9_-]+/g, '-');
   }
 
-  private syncMobileViewport(): void {
-    if (typeof window === 'undefined') {
-      this.isMobileViewport = false;
-      return;
-    }
-    this.isMobileViewport = window.matchMedia(`(max-width: ${Math.max(1, Number(this.mobileBreakpointPx) || 760)}px)`).matches;
-  }
-
   private hostRect(): DOMRect | null {
     if (typeof window === 'undefined' || typeof this.hostRef.nativeElement.getBoundingClientRect !== 'function') {
       return null;
@@ -2001,13 +1624,8 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
     return this.hostRef.nativeElement.getBoundingClientRect();
   }
 
-  private layoutBounds(): { left: number; top: number; right: number; bottom: number } {
-    const viewport = {
-      left: 0,
-      top: 0,
-      right: this.viewportWidth(),
-      bottom: this.viewportHeight()
-    };
+  private layoutBounds(): AppMenuBounds {
+    const viewport = this.dispatcher.viewport() ?? appMenuViewport();
     if (typeof window === 'undefined') {
       return viewport;
     }
@@ -2047,69 +1665,45 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
     return Math.max(0, bounds.left - left) + Math.max(0, right - bounds.right);
   }
 
-  private viewportWidth(): number {
-    if (typeof window === 'undefined') {
-      return AppMenuComponent.DESKTOP_MIN_PANEL_WIDTH_PX + AppMenuComponent.DESKTOP_MARGIN_PX * 2;
-    }
-    return window.innerWidth || document.documentElement.clientWidth;
-  }
-
-  private viewportHeight(): number {
-    if (typeof window === 'undefined') {
-      return 720;
-    }
-    return window.innerHeight || document.documentElement.clientHeight;
-  }
-
   private estimatedPanelWidth(): number {
     if (this.currentTabbedModelLayout) {
       return this.tabsGroups.some(group => this.isTabsIconList(group))
         ? 360
         : 480;
     }
-    const labels = this.visibleListItems
-      .map(item => `${this.resolveLiveValue(item.label) ?? this.resolveLiveValue(item.description) ?? ''}`.trim());
-    const longestLabel = labels.reduce((longest, label) => Math.max(longest, label.length), 0);
-    const textWidth = longestLabel * 7.5 + 86;
-    return Math.min(448, Math.max(AppMenuComponent.DESKTOP_MIN_PANEL_WIDTH_PX, textWidth));
+    return appMenuListWidth(this.visibleListItems);
   }
 
   private estimatedPanelHeight(): number {
     if (this.currentTabbedModelLayout) {
-      const group = this.activeTabsGroup();
+      const groups = this.visibleTabsGroups;
+      const group = this.activeTabsGroup(groups);
       const itemCount = group
-        ? this.tabsGroupItems(group).filter(item => !this.isDivider(item) && !this.isSection(item)).length
+        ? this.groupItems(group).filter(item => !this.isDivider(item) && !this.isSection(item)).length
         : 0;
       const iconList = this.isTabsIconList(group);
       const filterHeight = this.isTabsFilterable() ? 46 : 0;
-      const tabsHeight = this.showTabsBar() ? 42 : 0;
+      const tabsHeight = groups.length > 1 ? 42 : 0;
       const rows = iconList
         ? Math.max(1, Math.ceil(Math.max(1, itemCount) / 8))
         : Math.max(1, Math.ceil(Math.max(1, itemCount) / 3));
       return Math.min(520, filterHeight + tabsHeight + rows * (iconList ? 42 : 46) + 36);
     }
-    const titleHeight = this.resolvedTitle ? 34 : 0;
-    const itemCount = Math.max(1, this.visibleListItems.length);
-    const branchHeaderHeight = this.visibleListItems.some(item => this.hasNestedItems(item)) ? 38 : 0;
-    return Math.min(448, titleHeight + branchHeaderHeight + itemCount * 40 + 18);
+    const hasTitle = Boolean(this.resolvedTitle);
+    const items = this.visibleListItems;
+    return appMenuListHeight(items.length, hasTitle, items.some(item => this.hasNestedItems(item)));
   }
 
   private syncCounterPulseState(): void {
     const visibleCounterKeys = new Set<string>();
-    const triggerCounter = this.triggerCounter();
-    this.observeCounterPulse(
-      this.triggerCounterKey(),
-      triggerCounter,
-      this.isLiveCounter(triggerCounter),
-      visibleCounterKeys
-    );
+    this.observeCounterPulse(this.triggerCounterKey, this.triggerCounter(), visibleCounterKeys);
     for (const action of this.menuHeaderActions) {
       this.observeItemCounterPulse(action, visibleCounterKeys);
     }
     for (const item of this.items) {
       this.observeItemCounterPulse(item, visibleCounterKeys);
     }
-    for (const group of this.menuNodes) {
+    for (const group of this.menuGroups) {
       for (const action of group.headerActions ?? []) {
         this.observeItemCounterPulse(action, visibleCounterKeys, group);
       }
@@ -2130,18 +1724,14 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
     visibleCounterKeys: Set<string>,
     group?: AppMenuGroup<TId, TContext>
   ): void {
-    this.observeCounterPulse(
-      this.itemCounterKey(item, group),
-      this.itemCounter(item),
-      this.hasValueCounter(item.id) || this.isLiveCounter(item.counter ?? null),
-      visibleCounterKeys
-    );
-    this.observeCounterPulse(
-      this.itemHeaderBadgeKey(item, group),
-      item.headerBadge ?? null,
-      this.isLiveCounter(item.headerBadge ?? null),
-      visibleCounterKeys
-    );
+    const fromValue = this.hasValueCounter(item.id);
+    const counter = fromValue ? this.value?.[item.id] : item.counter;
+    if (counter != null) {
+      this.observeCounterPulse(this.itemCounterKey(item, group), counter, visibleCounterKeys, fromValue);
+    }
+    if (item.headerBadge != null) {
+      this.observeCounterPulse(this.itemHeaderBadgeKey(item, group), item.headerBadge, visibleCounterKeys);
+    }
     for (const action of item.headerActions ?? []) {
       this.observeItemCounterPulse(action, visibleCounterKeys, group);
     }
@@ -2161,21 +1751,20 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
   private observeCounterPulse(
     key: string,
     counter: AppMenuCounter | AppMenuCounterValue | null | undefined,
-    live: boolean,
-    visibleCounterKeys: Set<string>
+    visibleCounterKeys: Set<string>,
+    fromValue = false
   ): void {
-    const config = this.counterConfig(counter);
-    if (!config) {
-      return;
-    }
+    const config = appMenuCounterConfig(counter);
+    if (!config) return;
     visibleCounterKeys.add(key);
-    const nextSignature = this.counterSignature(counter);
+    const value = this.resolveLiveValue(config.value);
+    const nextSignature = typeof value === 'number' ? `number:${value}` : `text:${value ?? ''}`;
     const previousSignature = this.counterValueByKey.get(key);
     this.counterValueByKey.set(key, nextSignature);
     if (previousSignature === undefined || previousSignature === nextSignature) {
       return;
     }
-    if (live) {
+    if (fromValue || typeof config.value === 'function') {
       this.pulseCounter(key);
     } else {
       this.clearCounterPulse(key);
@@ -2183,57 +1772,48 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
   }
 
   private pulseCounter(key: string): void {
-    const existingTimer = this.counterPulseTimerByKey.get(key);
-    if (existingTimer) {
-      clearTimeout(existingTimer);
-    }
-    this.pulsingCounterKeys.add(key);
-    const timerId = setTimeout(() => {
-      this.pulsingCounterKeys.delete(key);
-      this.counterPulseTimerByKey.delete(key);
+    this.clearCounterPulse(key);
+    this.counterPulseTimers[key] = setTimeout(() => {
+      delete this.counterPulseTimers[key];
       this.changeDetectorRef.markForCheck();
     }, AppMenuComponent.COUNTER_PULSE_DURATION_MS);
-    this.counterPulseTimerByKey.set(key, timerId);
   }
 
   private clearCounterPulse(key: string): void {
-    const timerId = this.counterPulseTimerByKey.get(key);
-    if (timerId) {
-      clearTimeout(timerId);
-      this.counterPulseTimerByKey.delete(key);
-    }
-    this.pulsingCounterKeys.delete(key);
+    const timerId = this.counterPulseTimers[key];
+    if (timerId === undefined) return;
+    clearTimeout(timerId);
+    delete this.counterPulseTimers[key];
   }
 
-  private modelSummary(): AppMenuModelSummaryResult {
-    return appMenuModelSummary(this.model, this.groups, this.controlSelection());
+  protected override modelSummary(): AppMenuModelSummaryResult {
+    return appMenuModelSummary(this.model, this.controlAttached ? { value: this.controlValue } : null);
   }
 
   private actionRowItemModelSummary(item: AppMenuItem<TId, TContext>): AppMenuModelSummaryResult {
-    return appMenuModelSummary(item.model, item.groups ?? []);
-  }
-
-  private controlSelection(): AppMenuModelSummarySelection | null {
-    if (!this.controlAttached) {
-      return null;
-    }
-    return {
-      active: true,
-      value: this.controlValue,
-      valueKey: this.model?.valueKey ?? null
-    };
+    return appMenuModelSummary(item.model);
   }
 
   private currentControlEventValue(): unknown {
     return this.controlAttached ? this.controlValue : undefined;
   }
 
-  private isMaxSelectedLimitDisablingItem(item: AppMenuItem<TId, TContext>): boolean {
-    const maxSelected = this.currentModelMaxSelected();
-    if (maxSelected === null || maxSelected === 1 || !this.isMultiSelectItem(item) || this.isItemActive(item)) {
-      return false;
+  // Check once per rendered menu. Event handlers independently recheck the
+  // current selection before committing an action.
+  protected selectionLimitReached(): boolean {
+    const max = this.currentModelMaxSelected();
+    if (max === null || max === 1) return false;
+    if (this.controlAttached) {
+      const value = this.controlValue;
+      const count = Array.isArray(value) ? value.length : value == null || value === '' ? 0 : 1;
+      return count >= max;
     }
-    return this.currentSelectedMultiSelectCount() >= maxSelected;
+    if (max === 0) return true;
+    let count = 0;
+    for (const item of this.currentRenderedItems()) {
+      if (this.isMultiSelectItem(item) && this.isItemActive(item) && ++count >= max) return true;
+    }
+    return false;
   }
 
   private currentModelMaxSelected(): number | null {
@@ -2244,15 +1824,8 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
     return Math.max(0, Math.trunc(Number(rawMaxSelected)) || 0);
   }
 
-  private autoTabsColumnCount(): number | null {
-    const group = this.activeTabsGroup();
-    if (!group) {
-      return null;
-    }
-    if (this.isTabsIconList(group)) {
-      return null;
-    }
-    const items = this.tabsGroupItems(group).filter(item => !this.isDivider(item) && !this.isSection(item));
+  protected autoTabsColumnCount(group: AppMenuGroup<TId, TContext>): number | null {
+    const items = this.groupItems(group).filter(item => !this.isDivider(item) && !this.isSection(item));
     if (items.length <= 1) {
       return null;
     }
@@ -2328,16 +1901,6 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
     return model?.density === 'compact';
   }
 
-  private currentSelectedMultiSelectCount(): number {
-    if (this.controlAttached) {
-      if (Array.isArray(this.controlValue)) {
-        return this.controlValue.length;
-      }
-      return this.controlValue === null || this.controlValue === undefined || this.controlValue === '' ? 0 : 1;
-    }
-    return this.currentRenderedItems().filter(item => this.isMultiSelectItem(item) && this.isItemActive(item)).length;
-  }
-
   private currentRenderedItems(): readonly AppMenuItem<TId, TContext>[] {
     if (this.currentTabbedModelLayout && this.tabsGroups.length > 0) {
       return this.tabsGroups.flatMap(group => this.groupItems(group));
@@ -2350,10 +1913,6 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
 
   private isMultiSelectItem(item: AppMenuItem<TId, TContext>): boolean {
     return item.kind === 'checkbox' || item.kind === 'toggle';
-  }
-
-  private currentMenuGroupFallback(): readonly AppMenuGroup<TId, TContext>[] {
-    return this.activeBranch?.groups ?? this.groups;
   }
 
   private branchListItems(item: AppMenuItem<TId, TContext>): readonly AppMenuItem<TId, TContext>[] {
@@ -2369,7 +1928,7 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
   }
 
   private itemMenuGroups(item: AppMenuItem<TId, TContext>): readonly AppMenuGroup<TId, TContext>[] {
-    return appMenuModelGroups(item.model, item.groups ?? []);
+    return item.model?.groups ?? [];
   }
 
   private selectControlItem(item: AppMenuItem<TId, TContext>): unknown {
@@ -2444,42 +2003,12 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
   }
 
   private isControlItemSelected(item: AppMenuItem<TId, TContext>): boolean {
-    if (!this.controlAttached || this.isPassiveItem(item)) {
-      return false;
-    }
-    const itemValue = this.itemControlValue(item);
-    if (Array.isArray(this.controlValue)) {
-      return this.controlValue.some(value => this.controlValuesEqual(value, itemValue));
-    }
-    return this.controlValuesEqual(this.controlValue, itemValue);
+    return this.controlAttached && !this.isPassiveItem(item)
+      && appMenuItemSelectedByValue(item, this.controlValue, this.model?.valueKey);
   }
 
   private controlValuesEqual(first: unknown, second: unknown): boolean {
-    if (Array.isArray(first) && Array.isArray(second)) {
-      return first.length === second.length
-        && first.every((value, index) => this.controlValuesEqual(value, second[index]));
-    }
-    const valueKey = this.model?.valueKey ?? null;
-    if (valueKey) {
-      return Object.is(this.controlValueIdentity(first, valueKey), this.controlValueIdentity(second, valueKey));
-    }
-    return Object.is(first, second);
-  }
-
-  private controlValueIdentity(value: unknown, valueKey: AppMenuValueKey): unknown {
-    return appMenuValueIdentity(value, valueKey);
-  }
-
-  private resolveBoolean(value: AppMenuLiveValue<boolean | null | undefined> | null | undefined): boolean {
-    return this.resolveLiveValue(value) === true;
-  }
-
-  private resolveLiveValue<T>(value: AppMenuLiveValue<T> | null | undefined): T | null | undefined {
-    return appMenuResolveLiveValue(value);
-  }
-
-  private counterConfig(counter: AppMenuCounter | AppMenuCounterValue | null | undefined): AppMenuCounter | null {
-    return appMenuCounterConfig(counter);
+    return appMenuValuesEqual(first, second, this.model?.valueKey);
   }
 
   private itemCounter(item: AppMenuItem<TId, TContext>): AppMenuCounter | AppMenuCounterValue | null | undefined {
@@ -2491,31 +2020,5 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
 
   private hasValueCounter(id: TId): boolean {
     return !!this.value && Object.prototype.hasOwnProperty.call(this.value, id);
-  }
-
-  private isLiveCounter(counter: AppMenuCounter | AppMenuCounterValue | null | undefined): boolean {
-    const config = this.counterConfig(counter);
-    return typeof config?.value === 'function';
-  }
-
-  private counterVisible(counter: AppMenuCounter | AppMenuCounterValue | null | undefined): boolean {
-    return appMenuCounterVisible(counter);
-  }
-
-  private counterLabel(counter: AppMenuCounter | AppMenuCounterValue | null | undefined): string {
-    return appMenuCounterLabel(counter);
-  }
-
-  private resolveCounterValue(counter: AppMenuCounter | AppMenuCounterValue | null | undefined): number | string | null | undefined {
-    return appMenuCounterValue(counter);
-  }
-
-  private counterSignature(counter: AppMenuCounter | AppMenuCounterValue | null | undefined): string {
-    const value = this.resolveCounterValue(counter);
-    return typeof value === 'number' ? `number:${value}` : `text:${value ?? ''}`;
-  }
-
-  private paletteClass(palette: AppMenuPalette): string {
-    return `app-menu__palette--${palette}`;
   }
 }

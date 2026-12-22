@@ -1,6 +1,7 @@
+import { isMobileViewport } from '@fssrepository/myscoutee-components/foundation';
 import { UI_TRANSLATIONS } from '@fssrepository/myscoutee-components/foundation';
 import { SmartListEmptyStateComponent } from './smart-list-empty-state.component';
-import { clampNumber } from '../../foundation/utils/number-utils';
+import { clampProgress } from '../../foundation/utils/number-utils';
 import { UiDateUtils } from '@fssrepository/myscoutee-components/foundation';
 import { UI_LIST_DEFAULTS } from '../../foundation/list/list-defaults';
 import type { RatingSnapshot } from '../../foundation/utils/rating';
@@ -66,7 +67,6 @@ import { UiPollCoordinator } from '../../scheduler/ui-poll-coordinator';
 import { UiTaskScheduler } from '../../scheduler/ui-task-scheduler';
 import { I18nPipe } from '@fssrepository/myscoutee-components/foundation';
 import type {
-  ListDirection,
   ListQuery,
   PageResult,
   SmartListCacheableConfig,
@@ -85,7 +85,6 @@ import type {
   SmartListItemTemplateContext,
   SmartListLoadTriggerEdge,
   SmartListLoadPage,
-  SmartListLoaders,
   SmartListMergeStrategy,
   SmartListOrientation,
   SmartListPaginationMode,
@@ -95,7 +94,6 @@ import type {
   SmartListRefreshEvent,
   SmartListSortableConfig,
   SmartListStateChange,
-  SmartListViewConfig,
   SmartListViewMode
 } from './smart-list.types';
 
@@ -121,7 +119,6 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
 
   private static readonly DEFAULT_LOADING_DELAY_MS = 0;
   private readonly defaults = inject(UI_LIST_DEFAULTS);
-  private static readonly DEFAULT_MOBILE_BREAKPOINT_PX = 760;
   private static readonly DEFAULT_MOBILE_PAGE_SIZE_CAP = 6;
   private static readonly QUICK_COMPLETE_THRESHOLD_MS = 120;
   private static readonly HOSTED_FULLSCREEN_STACK_SIZE = 3;
@@ -148,16 +145,10 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
   /** Read failure supplied by the owning store; replaces empty content without reloading. */
   @Input() emptyError: string | null = null;
   @Input() loadPage: SmartListLoadPage<T, TFilters> | null = null;
-  @Input() loaders: SmartListLoaders<T, TFilters> | null = null;
   @Input() itemTemplate: TemplateRef<SmartListItemTemplateContext<T, TFilters>> | null = null;
   @Input() fullscreenItemTemplate: TemplateRef<SmartListItemTemplateContext<T, TFilters>> | null = null;
   @Input() query: Partial<ListQuery<TFilters>> | null = null;
-  @Input() view: string | null = null;
-  @Input() presentation: SmartListPresentation | null = null;
-  @Input() sort: string | null = null;
-  @Input() direction: ListDirection | null = null;
-  @Input() filters: TFilters | null = null;
-  @Input() groupBy: string | null = null;
+  @Input() presentation: SmartListPresentation = 'list';
 
   @Output() readonly stateChange = new EventEmitter<SmartListStateChange<T, TFilters>>();
   /** Items intersecting the native scroll viewport, including partially visible pages. */
@@ -170,6 +161,12 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
 
   protected items: T[] = [];
   protected groups: SmartListGroup<T>[] = [];
+  private renderedGroups?: {
+    groups: SmartListGroup<T>[];
+    selectMode: boolean;
+    imagesEnabled: boolean;
+    rows: ReturnType<SmartListComponent<T, TFilters>['prepareRows']>;
+  };
   protected prependRestoreSpacerAnchorKey: string | null = null;
   protected prependRestoreSpacerId: string | null = null;
   protected prependRestoreSpacerHeight = 0;
@@ -214,9 +211,8 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
 
   protected dispatchedMenuItems(): readonly AppMenuItem<string, unknown>[] | null {
     const menu = this.itemMenuDispatcher.activeMenu() as AppMenuDispatchState<string, unknown> | null;
-    if (!menu) {
-      return null;
-    }
+    if (!menu) return null;
+    if (!this.config.menuItems) return menu.items;
     const itemMenu = this.itemMenuContext(menu.context);
     const currentItem = itemMenu
       ? smartListItemByIdentity(
@@ -251,33 +247,23 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
       return;
     }
     const menuId = `smart-list-item:${itemId}`;
-    if (this.itemMenuDispatcher.isOpen(menuId)) {
-      this.itemMenuDispatcher.close(menuId);
-      this.refreshSurfaceSoon();
-      return;
-    }
-    this.itemMenuDispatcher.open({
+    this.itemMenuDispatcher.toggle({
       id: menuId,
-      kind: request.kind ?? 'select',
-      title: request.title ?? null,
-      items: request.items ?? [],
+      kind: request.kind,
+      title: request.title,
+      items: request.items,
       context: {
         menu: 'smart-list-item',
         itemId,
         item,
         request
       },
-      triggerRect: request.triggerRect ?? null,
-      openUp: request.openUp === true,
-      panelAlign: request.panelAlign ?? 'auto',
-      panelMode: request.panelMode ?? 'auto',
-      closeOnSelect: request.closeOnSelect !== false,
-      onClose: () => {
-        request.closeTrigger?.();
-        this.refreshSurfaceSoon();
-      }
-    }, null);
-    if (request.panelMode === 'dock' && this.resolvedPresentation() !== 'fullscreen') {
+      panelAlign: request.panelAlign,
+      panelMode: request.panelMode,
+      closeOnSelect: request.closeOnSelect,
+      onClose: () => this.refreshSurfaceSoon()
+    }, request.triggerElement);
+    if (request.panelMode === 'dock' && this.itemMenuDispatcher.isOpen(menuId) && this.presentation !== 'fullscreen') {
       this.revealDockedItemMenuSoon(item);
     }
   }
@@ -296,6 +282,7 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
 
   @HostListener('window:resize')
   protected onViewportResize(): void {
+    this.invalidateRenderedRows();
     this.refreshSurfaceSoon();
     this.syncHorizontalViewportAfterResize();
   }
@@ -308,8 +295,7 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
   private loadingProgress = 0;
   private loadingOverdue = false;
   private currentViewKey: string | null = null;
-  private currentViewMode: SmartListViewMode = 'list';
-  private previousPresentation: SmartListPresentation = 'list';
+  protected currentViewMode: SmartListViewMode = 'list';
   private afterViewInit = false;
   private pendingScrollResetAfterViewInit = false;
   private loadSequence = 0;
@@ -487,7 +473,6 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
   }
 
   ngOnChanges(changes: SimpleChanges): void {
-    const previousPresentation = this.previousPresentation;
     const nextViewKey = this.resolveViewKey();
     const previousViewKey = this.currentViewKey;
     this.currentViewKey = nextViewKey;
@@ -495,19 +480,8 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
     this.activePageAdapter = this.isPageMode()
       ? this.pageAdapterForMode(this.currentViewMode as SmartListPageMode)
       : null;
-    this.previousPresentation = this.resolvedPresentation();
 
-    const pageDataInputsChanged = Boolean(
-      changes['config']
-      || changes['loadPage']
-      || changes['loaders']
-      || changes['query']
-      || changes['sort']
-      || changes['direction']
-      || changes['filters']
-      || changes['groupBy']
-    );
-
+    const pageDataInputsChanged = changes['config'] || changes['loadPage'] || changes['query'];
     if (pageDataInputsChanged) {
       this.clearPageViewCache();
     }
@@ -517,7 +491,7 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
     this.stepperInitialAnchorKey = nextInitialAnchorKey;
 
     if (
-      (changes['view'] && previousViewKey !== this.currentViewKey)
+      previousViewKey !== this.currentViewKey
       || (initialAnchorChanged && this.isPageMode())
     ) {
       this.stepper.clearSettleTimers();
@@ -533,22 +507,12 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
       this.viewChange.emit(this.currentViewKey);
     }
 
-    if (
-      changes['config']
-      || changes['loadPage']
-      || changes['loaders']
-      || changes['query']
-      || changes['view']
-      || changes['sort']
-      || changes['direction']
-      || changes['filters']
-      || changes['groupBy']
-    ) {
+    if (pageDataInputsChanged) {
       this.resetPaginationAutoplay();
       this.resetAndReload();
     }
 
-    if (previousPresentation !== this.previousPresentation && this.previousPresentation === 'fullscreen') {
+    if (changes['presentation'] && this.presentation === 'fullscreen') {
       this.syncCursorIndexToVisibleListItem();
     }
 
@@ -584,24 +548,13 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
     return this.scrollHostRef?.nativeElement ?? null;
   }
 
-  public setView(viewKey: string): void {
-    if (!viewKey.trim() || this.currentViewKey === viewKey) {
-      return;
-    }
-    this.currentViewKey = viewKey;
-    this.currentViewMode = this.resolveViewMode(viewKey);
-    this.viewChange.emit(viewKey);
-    this.reload();
-  }
-
   public indicatorBarConfig(
     overrides: Partial<IndicatorBarConfig> = {},
     mode: 'surface' | 'cursor' = 'surface'
   ): IndicatorBarConfig {
-    const cursor = this.finiteStepper.state();
     const loadingActive = this.isLoadingActive();
     const position = mode === 'cursor'
-      ? cursor.progress
+      ? this.finiteStepper.state().progress
       : this.progress;
     return {
       position: loadingActive ? this.loadingProgress : position,
@@ -612,67 +565,100 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
     };
   }
 
-  protected shouldRenderHostedIndicator(): boolean {
-    const enabled = this.config.headerProgress?.enabled !== undefined
-      ? this.resolveConfigValue(this.config.headerProgress.enabled, false)
+  private hostedIndicator(mode: SmartListPaginationMode) {
+    const header = this.config.headerProgress;
+    const enabled = header?.enabled !== undefined
+      ? this.resolveConfigValue(header.enabled, false)
       : this.resolvedLoadingDelayMs() > 0;
-    return enabled && (this.hostedIndicatorKind() === 'bar' || (this.initialLoading && this.items.length === 0));
-  }
-
-  protected hostedIndicatorKind(): 'bar' | 'load-ring' {
-    return this.resolveConfigValue(this.config.headerProgress?.kind, 'bar');
-  }
-
-  protected hostedIndicatorConfig(): IndicatorBarConfig {
+    if (!enabled) return null;
+    const kind = this.resolveConfigValue(header?.kind, 'bar');
+    if (kind === 'load-ring' && (!this.initialLoading || this.items.length)) return null;
     const placement = this.resolveConfigValue<IndicatorPlacement>(this.config.headerProgress?.placement, 'inline');
     const state = this.resolveConfigValue<SmartListHeaderProgressState>(this.config.headerProgress?.state, 'active');
     const config = this.indicatorBarConfig({
       tone: this.resolveConfigValue(this.config.headerProgress?.tone, 'default'),
       placement,
       ...(state === 'inactive' ? { state: 'inactive' } : this.loadFailed ? { state: 'error' } : {})
-    }, this.resolvedHeaderProgressMode());
-    return this.hostedIndicatorKind() === 'load-ring' || config.state === 'loading' || config.state === 'loading-overdue'
-      ? { ...config, state: 'loading', position: undefined }
-      : config;
+    }, this.presentation === 'fullscreen' && mode !== 'scroll' ? 'cursor' : 'surface');
+    if (kind === 'load-ring' || config.state === 'loading' || config.state === 'loading-overdue') {
+      config.state = 'loading';
+      config.position = undefined;
+    }
+    return { kind, config, durationMs: this.resolvedLoadingWindowMs() };
   }
 
-  protected retainsFullscreenView(): boolean {
-    return this.currentViewMode === 'list'
-      && this.resolveConfigValue(this.config.pagination?.retainFullscreen, false)
-      && this.configuredPaginationMode() !== 'scroll';
+  private retainsFullscreenView(mode?: SmartListPaginationMode): boolean {
+    return this.currentViewMode === 'list' && this.resolveConfigValue(this.config.pagination?.retainFullscreen, false)
+      && (mode ?? this.configuredPaginationMode()) !== 'scroll';
   }
 
-  protected resolvedPaginationMode(): SmartListPaginationMode {
-    return this.retainsFullscreenView() && this.resolvedPresentation() !== 'fullscreen'
-      ? 'scroll'
-      : this.configuredPaginationMode();
+  protected resolvedPaginationMode(mode = this.configuredPaginationMode(), retained = this.retainsFullscreenView(mode)): SmartListPaginationMode {
+    return retained && this.presentation !== 'fullscreen' ? 'scroll' : mode;
   }
 
   private configuredPaginationMode(): SmartListPaginationMode {
-    const value = this.config.pagination?.mode;
-    if (typeof value === 'function') {
-      return value(this.cursorItem(), this.currentQuery());
-    }
-    return value ?? 'scroll';
+    const mode = this.config.pagination?.mode;
+    return typeof mode === 'function' ? mode(this.cursorItem(), this.currentQuery()) : mode ?? 'scroll';
   }
 
-  protected shouldRenderPaginationArrows(): boolean {
-    return this.resolvedPaginationMode() === 'arrows' && !this.shouldRenderStickyPaginationActions();
+  // Config providers can read mutable filters. Resolve them once for the current
+  // render so headers, the overlay and both controls see the same cursor state.
+  protected listView() {
+    const configured = this.configuredPaginationMode();
+    const retained = this.retainsFullscreenView(configured);
+    const mode = this.resolvedPaginationMode(configured, retained);
+    const hosted = this.shouldUseHostedFullscreenPagination(mode);
+    const overlay = hosted && this.resolvedFullscreenItemTemplate() !== null;
+    const header = this.shouldShowStickyHeader();
+    const arrows = mode === 'arrows';
+    const sticky = arrows && header && this.resolveConfigValue(this.config.pagination?.headerControls, false);
+    const horizontal = this.isHorizontalList();
+    const mobileStepper = this.resolvedMobileStepper();
+    const list = this.currentViewMode === 'list';
+    const stepper = horizontal && mobileStepper && isMobileViewport();
+    const columns = list ? this.listColumns() : null;
+    const step = arrows && !this.isTimelineMode() ? this.resolvedPaginationStep() : 'item';
+    const pageSize = step === 'page' ? this.paginationPageSize(stepper, columns?.desktop) : 1;
+    const snap = list ? this.resolvedSnapMode(stepper) : 'none';
+    const suspend = !stepper && (this.isTouchingSurface
+      || (this.horizontalListScrollInProgress && this.isCompactHorizontalViewport()));
+    const renderRows = list && this.groups.length > 0 && !!this.itemTemplate;
+    const renderStack = (overlay || retained) && !!this.resolvedFullscreenItemTemplate();
+    const selectMode = (renderRows || renderStack) && this.resolvedSelectMode();
+    const stack = renderStack ? this.fullscreenCards(overlay, selectMode) : null;
+    const showEmpty = !this.initialLoading && !this.emptyError && this.config.showEmptyState !== false;
+    const emptyStack = renderStack && !stack;
+    const empty = showEmpty && ((list && !this.groups.length) || emptyStack) ? this.emptyContent(emptyStack) : null;
+    const customMarkers = renderRows && this.config.showGroupMarker;
+    const markerQuery = customMarkers ? this.currentQuery() : undefined;
+    return {
+      retained, overlay, header, sticky, horizontal, mobileStepper, stack, empty,
+      page: list ? null : this.pageCardModel(),
+      menuItems: this.dispatchedMenuItems(),
+      compact: this.shouldUseCompactHorizontal(horizontal),
+      stickyClass: header ? this.resolvedStickyHeaderClass() : null,
+      arrows: arrows && !sticky,
+      previous: arrows && this.canMovePagination(-1, step, pageSize),
+      next: arrows && this.canMovePagination(1, step, pageSize),
+      ratingMenu: configured === 'rating-stars' ? this.paginationRatingMenu(hosted, retained) : null,
+      indicator: this.hostedIndicator(mode),
+      dots: horizontal ? this.horizontalDots() : null,
+      columns,
+      layout: list ? this.resolvedListLayout() : null,
+      reversed: list && this.isReversedListFlow(),
+      snap: this.suppressListSnapNearEnd || suspend ? 'none' : snap,
+      containerClass: list ? this.resolvedContainerClass() : null,
+      scrollPaddingTop: list ? this.resolvedScrollPaddingTop() : null,
+      footerHeight: list ? this.resolvedFooterSpacerHeight() : null,
+      markerClass: renderRows ? this.resolvedGroupMarkerClass() : null,
+      markers: customMarkers ? this.groups.map((group, index) =>
+        !!group.label && this.shouldShowGroupMarker(group, index, markerQuery, header)) : null,
+      firstMarker: renderRows && !customMarkers && this.shouldShowGroupMarker(this.groups[0], 0, undefined, header),
+      rows: renderRows ? this.listRows(!overlay, selectMode) : null
+    };
   }
 
-  protected shouldRenderStickyPaginationActions(): boolean {
-    return this.resolvedPaginationMode() === 'arrows'
-      && this.resolveConfigValue(this.config.pagination?.headerControls, false)
-      && this.shouldShowStickyHeader();
-  }
-
-  protected shouldRenderListHeaderOutsideScroll(): boolean {
-    return this.currentViewMode === 'list'
-      && this.isHorizontalList()
-      && this.shouldRenderStickyPaginationActions();
-  }
-
-  protected canMovePagination(direction: -1 | 1): boolean {
+  private canMovePagination(direction: -1 | 1, step: SmartListPaginationStep, pageSize: number): boolean {
     if (this.isTimelineMode()) {
       const scrollElement = this.scrollHostRef?.nativeElement ?? null;
       if (this.pages.length === 1 && scrollElement) {
@@ -680,93 +666,68 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
       }
       return this.pages.length > 1 || (this.pages.length > 0 && direction > 0);
     }
-    const delta = this.paginationCursorDelta(direction);
+    const delta = this.finiteStepper.deltaFor(direction, step, pageSize);
     return delta !== 0 && this.finiteStepper.canMove(delta);
   }
 
-  protected shouldRenderHorizontalPaginationDots(): boolean {
-    return this.isHorizontalList() && this.finiteStepper.state().total > 1;
-  }
+  private dotState?: { indexes: number[]; active: number };
 
-  protected horizontalPaginationDotIndexes(): number[] {
-    const total = this.finiteStepper.state().total;
-    return Array.from({ length: Math.max(0, total) }, (_item, index) => index);
-  }
-
-  protected isHorizontalPaginationDotActive(index: number): boolean {
-    return this.finiteStepper.state().index === index;
-  }
-
-  protected resolvedPaginationRatingBarConfig(): AppMenuRateConfig | null {
-    const baseConfig = this.config.pagination?.ratingBarConfig?.(this.cursorItem(), this.currentQuery()) ?? null;
-    if (!baseConfig) {
-      return null;
+  protected horizontalDots() {
+    const { total, index } = this.finiteStepper.state();
+    if (total <= 1) return null;
+    if (this.dotState?.indexes.length !== total || this.dotState.active !== index) {
+      const indexes = this.dotState?.indexes.length === total ? this.dotState.indexes
+        : Array.from({ length: total }, (_, offset) => offset);
+      this.dotState = { indexes, active: index };
     }
-    if (!this.shouldUseHostedFullscreenPagination() && !this.retainsFullscreenView()) {
-      return baseConfig;
-    }
-    return {
-      ...baseConfig,
-      label: this.retainsFullscreenView() ? null : baseConfig.label,
-      presentation: 'fullscreen',
-      dock: {
-        enabled: true,
-        state: 'permanent'
-      }
-    };
+    return this.dotState;
   }
 
   protected shouldRenderPaginationRatingBar(): boolean {
-    return this.resolvedPaginationMode() === 'rating-stars' && this.resolvedPaginationRatingBarConfig() !== null;
+    return this.resolvedPaginationMode() === 'rating-stars'
+      && !!this.config.pagination?.ratingBarConfig?.(this.cursorItem(), this.currentQuery());
   }
 
-  protected paginationRatingMenu(): AppMenuDispatchState<string, unknown> | null {
-    if (!this.shouldRenderPaginationRatingBar()
-      && !(this.retainsFullscreenView() && this.configuredPaginationMode() === 'rating-stars'
-        && this.resolvedPaginationRatingBarConfig())) {
-      return null;
-    }
+  private paginationRatingMenu(hosted: boolean, retained: boolean): AppMenuDispatchState<string, unknown> | null {
+    const pagination = this.config.pagination;
+    if (!pagination?.ratingBarConfig) return null;
+    const item = this.cursorItem();
+    const query = this.currentQuery();
+    const baseConfig = pagination.ratingBarConfig(item, query);
+    if (!baseConfig) return null;
+    const value = pagination.ratingBarValue?.(item, query) ?? 0;
+    const config: AppMenuRateConfig = hosted || retained ? {
+      ...baseConfig,
+      label: retained ? null : baseConfig.label,
+      presentation: 'fullscreen',
+      dock: { enabled: true, state: 'permanent' }
+    } : baseConfig;
     return {
       id: SmartListComponent.PAGINATION_RATING_MENU_ID,
       kind: 'select',
       layout: 'row',
       title: null,
       filterable: false,
-      items: this.paginationRatingMenuItems(),
+      items: [{
+        id: SmartListComponent.PAGINATION_RATING_ITEM_ID,
+        kind: 'rate',
+        closeOnSelect: false,
+        value: Number.isFinite(value) ? value : 0,
+        rateConfig: config,
+        context: { menu: SmartListComponent.PAGINATION_RATING_MENU_ID }
+      }],
       model: null,
-      groups: [],
       value: null,
       trigger: null,
       context: { menu: SmartListComponent.PAGINATION_RATING_MENU_ID },
       openUp: false,
       panelAlign: 'auto',
-      panelMode: this.shouldUseHostedFullscreenPagination() || this.retainsFullscreenView() ? 'fixed' : 'dock',
-      mobileBreakpointPx: 760,
+      panelMode: hosted || retained ? 'fixed' : 'dock',
       closeOnSelect: false,
       triggerElement: null,
       triggerRect: null,
       onClose: null
     };
-  }
-
-  protected paginationRatingMenuItems(): readonly AppMenuItem<string, unknown>[] {
-    const config = this.resolvedPaginationRatingBarConfig();
-    if (!config) {
-      return [];
-    }
-    return [{
-      id: SmartListComponent.PAGINATION_RATING_ITEM_ID,
-      kind: 'rate',
-      closeOnSelect: false,
-      value: this.resolvedPaginationRatingBarValue(),
-      rateConfig: config,
-      context: { menu: SmartListComponent.PAGINATION_RATING_MENU_ID }
-    }];
-  }
-
-  protected resolvedPaginationRatingBarValue(): number {
-    const value = this.config.pagination?.ratingBarValue?.(this.cursorItem(), this.currentQuery()) ?? 0;
-    return Number.isFinite(value) ? value : 0;
   }
 
   protected onPaginationPrev(event: Event): void {
@@ -1047,14 +1008,13 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
   }
 
   private paginationCursorDelta(direction: -1 | 1): number {
-    return this.finiteStepper.deltaFor(direction, this.resolvedPaginationStep(), this.paginationPageSize());
+    const step = this.resolvedPaginationStep();
+    return this.finiteStepper.deltaFor(direction, step, step === 'page' ? this.paginationPageSize() : 1);
   }
 
-  private paginationPageSize(): number {
-    if (this.isHorizontalList() && this.shouldUseHorizontalMobileStepper()) {
-      return 1;
-    }
-    const columns = Number(this.resolvedDesktopColumns());
+  private paginationPageSize(stepper = this.shouldUseHorizontalMobileStepper(), desktop?: string | null): number {
+    if (stepper) return 1;
+    const columns = Number(desktop === undefined ? this.resolvedDesktopColumns() : desktop);
     if (Number.isFinite(columns) && columns > 0) {
       return Math.max(1, Math.trunc(columns));
     }
@@ -1072,7 +1032,7 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
       await this.loadNextPage();
     }
 
-    if (this.currentViewMode === 'list' && this.resolvedPresentation() === 'fullscreen' && this.hasMore && !this.loading) {
+    if (this.currentViewMode === 'list' && this.presentation === 'fullscreen' && this.hasMore && !this.loading) {
       const remaining = this.items.length - (normalizedIndex + 1);
       if (remaining <= SmartListComponent.HOSTED_FULLSCREEN_STACK_SIZE - 1) {
         void this.loadNextPage();
@@ -1090,10 +1050,6 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
     return this.currentViewMode === 'month'
       || this.currentViewMode === 'week'
       || this.currentViewMode === 'timeline';
-  }
-
-  protected isMonthMode(): boolean {
-    return this.currentViewMode === 'month';
   }
 
   protected isWeekMode(): boolean {
@@ -1125,10 +1081,6 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
     return configuredHeight ? `calc(${configuredHeight} + ${autoHeight})` : autoHeight;
   }
 
-  protected resolvedPresentation(): SmartListPresentation {
-    return this.presentation ?? this.resolveConfigValue(this.config.presentation, 'list');
-  }
-
   protected resolvedSelectMode(): boolean {
     return this.resolveConfigValue(this.config.selectMode, false);
   }
@@ -1145,18 +1097,8 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
     return this.currentViewMode === 'list' && this.resolvedOrientation() === 'horizontal';
   }
 
-  protected shouldUseCompactHorizontal(): boolean {
-    return this.isHorizontalList() && this.resolveConfigValue(this.config.compactHorizontal, false);
-  }
-
-  protected shouldSuspendHorizontalSnap(): boolean {
-    return this.horizontalListScrollInProgress
-      && this.isCompactHorizontalViewport()
-      && !this.shouldUseHorizontalMobileStepper();
-  }
-
-  protected shouldSuppressSnapDuringTouch(): boolean {
-    return this.isTouchingSurface && !this.shouldUseHorizontalMobileStepper();
+  protected shouldUseCompactHorizontal(horizontal = this.isHorizontalList()): boolean {
+    return horizontal && this.resolveConfigValue(this.config.compactHorizontal, false);
   }
 
   protected resolvedMobileStepper(): boolean {
@@ -1167,8 +1109,7 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
     return this.resolveConfigValue(this.config.listFlow, 'normal') === 'reverse';
   }
 
-  protected resolvedDesktopColumns(): string | null {
-    const value = this.resolveConfigValue(this.config.desktopColumns, null);
+  private resolvedDesktopColumns(value = this.resolveConfigValue(this.config.desktopColumns, null)): string | null {
     if (!Number.isFinite(Number(value))) {
       return null;
     }
@@ -1183,19 +1124,27 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
     return `${Math.max(1, Math.trunc(Number(value)))}`;
   }
 
-  protected resolvedMinColumnWidth(): string | null {
+  private columns?: { desktop: string | null; mobile: string | null; minWidth: string | null };
+
+  protected listColumns() {
+    const desktop = this.resolveConfigValue(this.config.desktopColumns, null);
+    const mobile = this.resolvedMobileColumns();
     // Keep deliberate single-column rows and explicit mobile grids. Otherwise
     // use the same container-sized cards everywhere, including narrow popups.
-    const defaultWidth = this.resolveConfigValue(this.config.desktopColumns, null) === 1
-      || this.resolvedMobileColumns() !== null ? null : '280px';
-    return this.config.minColumnWidth === undefined
+    const defaultWidth = desktop === 1 || mobile !== null ? null : '280px';
+    const minWidth = this.config.minColumnWidth === undefined
       ? defaultWidth : this.resolveConfigValue(this.config.minColumnWidth, null);
+    const count = this.resolvedDesktopColumns(desktop);
+    if (!this.columns || this.columns.desktop !== count || this.columns.mobile !== mobile || this.columns.minWidth !== minWidth) {
+      this.columns = { desktop: count, mobile, minWidth };
+    }
+    return this.columns;
   }
 
-  protected resolvedSnapMode(): 'none' | 'proximity' | 'mandatory' {
+  protected resolvedSnapMode(stepper = this.shouldUseHorizontalMobileStepper()): 'none' | 'proximity' | 'mandatory' {
     const baseSnapMode = this.resolveConfigValue(this.config.snapMode, 'none');
     const snapMode = this.explanationGuide.popupOpen() ? 'none'
-      : this.shouldUseHorizontalMobileStepper() ? 'mandatory' : baseSnapMode;
+      : stepper ? 'mandatory' : baseSnapMode;
     this.trackSnapModeTransition(snapMode);
     return this.deferSnapReactivationUntilScroll ? 'none' : snapMode;
   }
@@ -1224,13 +1173,6 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
 
   protected shouldShowStickyHeader(): boolean {
     return this.config.showStickyHeader !== false && !(this.emptyError && this.items.length === 0);
-  }
-
-  protected shouldRenderPrependRestoreSpacer(item: T, index: number): boolean {
-    if (!this.prependRestoreSpacerAnchorKey || this.prependRestoreSpacerHeight <= 0) {
-      return false;
-    }
-    return this.itemAnchorKey(item, index) === this.prependRestoreSpacerAnchorKey;
   }
 
   protected onHorizontalWheel(event: WheelEvent): void {
@@ -1291,7 +1233,7 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
     const target = event.target as HTMLDivElement;
     if (this.isHorizontalList()) {
       this.finishHorizontalListScroll(target);
-    } else if (this.retainsFullscreenView() && this.resolvedPresentation() === 'list') {
+    } else if (this.retainsFullscreenView() && this.presentation === 'list') {
       this.syncCursorIndexToVisibleListItem();
     }
   }
@@ -1334,22 +1276,19 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
     this.stepper.onScrollEnd(target);
   }
 
-  protected readonly trackByGroup = (_index: number, group: SmartListGroup<T>): string => `${group.startIndex}:${group.label}`;
-
-  protected readonly trackByItem = (index: number, item: T): unknown =>
-    this.config.trackBy ? this.resolvedListTrackKeyForItem(index, item) : index;
-
-  protected shouldShowGroupMarker(group: SmartListGroup<T>, groupIndex: number): boolean {
+  protected shouldShowGroupMarker(
+    group: SmartListGroup<T>, groupIndex: number, query?: ListQuery<TFilters>, header = this.shouldShowStickyHeader()
+  ): boolean {
     // The sticky header already names the first group when the list cannot scroll.
     // Keep the in-flow marker for scrolling, where it passes beneath that header.
-    if (groupIndex === 0 && this.shouldShowStickyHeader() && !this.scrollable) {
+    if (groupIndex === 0 && header && !this.scrollable) {
       return false;
     }
     if (this.config.showGroupMarker) {
       return this.config.showGroupMarker({
         group,
         groupIndex,
-        query: this.currentQuery(),
+        query: query ?? this.currentQuery(),
         scrollable: this.scrollable,
         totalGroups: this.groups.length
       });
@@ -1360,16 +1299,42 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
     return this.config.showFirstGroupMarker !== false;
   }
 
-  protected itemContext(item: T, index: number, groupLabel: string): SmartListItemTemplateContext<T, TFilters> {
+  private invalidateRenderedRows(): void {
+    this.renderedGroups = undefined;
+    this.renderedStack = undefined;
+  }
+
+  // Selection may come from a live filter even when the loaded rows stay the same.
+  protected listRows(imagesEnabled: boolean, selectMode = this.resolvedSelectMode()) {
+    const previous = this.renderedGroups;
+    if (previous && previous.groups === this.groups && previous.selectMode === selectMode
+      && previous.imagesEnabled === imagesEnabled) return previous.rows;
+
+    const rows = this.prepareRows(selectMode, imagesEnabled);
+    this.renderedGroups = { groups: this.groups, selectMode, imagesEnabled, rows };
+    return rows;
+  }
+
+  private prepareRows(selectMode: boolean, imagesEnabled: boolean) {
+    const query = this.currentQuery();
+    return this.groups.map(group => group.items.map((item, index) => {
+      const absoluteIndex = group.startIndex + index;
+      const key = this.config.trackBy ? this.resolvedListTrackKeyForItem(absoluteIndex, item) : index;
+      return {
+        key, anchor: this.config.trackBy ? String(key) : null,
+        context: this.itemContext(item, index, group.label, query, selectMode, imagesEnabled)
+      };
+    }));
+  }
+
+  private itemContext(
+    item: T, index: number, groupLabel: string, query = this.currentQuery(),
+    selectMode = this.resolvedSelectMode(), imagesEnabled = !this.shouldRenderHostedFullscreenOverlay()
+  ): SmartListItemTemplateContext<T, TFilters> {
     return {
-      $implicit: item,
-      index,
+      $implicit: item, index, groupLabel, query, selectMode, imagesEnabled,
       sourceItem: this.sourceItemForItem(item, index),
-      groupLabel,
-      query: this.currentQuery(),
-      selectMode: this.resolvedSelectMode(),
       presentation: 'list',
-      imagesEnabled: !this.shouldRenderHostedFullscreenOverlay(),
       renderState: 'list',
       selectItem: event => this.selectSmartListItem(item, event),
       openMenu: request => this.openItemMenu(item, request)
@@ -1380,48 +1345,57 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
     return this.fullscreenItemTemplate ?? this.itemTemplate;
   }
 
-  protected shouldMountHostedFullscreenOverlay(): boolean {
-    return (this.retainsFullscreenView() || this.shouldUseHostedFullscreenPagination())
-      && this.resolvedFullscreenItemTemplate() !== null;
-  }
-
   protected shouldRenderHostedFullscreenOverlay(): boolean {
     return this.shouldUseHostedFullscreenPagination() && this.resolvedFullscreenItemTemplate() !== null;
   }
 
-  protected hostedFullscreenCurrentItem(): T | null {
-    return this.finiteStepper.leavingItem ?? this.hostedFullscreenResolvedCursor().item;
-  }
+  private renderedStack?: {
+    items: readonly T[];
+    current: SmartListItemTemplateContext<T, TFilters>;
+    next: SmartListItemTemplateContext<T, TFilters> | null;
+    third: SmartListItemTemplateContext<T, TFilters> | null;
+    cursor: number;
+    delta: number;
+    imagesEnabled: boolean;
+    curling: boolean;
+    backwards: boolean;
+  };
 
-  protected hostedFullscreenCurrentItemIndex(): number {
-    return this.hostedFullscreenResolvedCursor().index;
-  }
-
-  protected hostedFullscreenCurrentRenderState(): SmartListItemRenderState {
-    return this.finiteStepper.animating ? 'leaving' : 'active';
-  }
-
-  protected hostedFullscreenStackItem(slotOffset: number): T | null {
-    const index = this.hostedFullscreenStackItemIndex(slotOffset);
-    if (index < 0 || index >= this.items.length) {
-      return null;
+  protected fullscreenCards(imagesEnabled: boolean, selectMode = this.resolvedSelectMode()) {
+    const cursor = this.finiteStepper.state();
+    const index = cursor.item === null && this.items.length && cursor.index < cursor.total
+      ? Math.min(cursor.index, this.items.length - 1) : cursor.index;
+    const item = this.finiteStepper.leavingItem ?? this.items[index] ?? null;
+    if (item === null) return null;
+    const delta = this.hostedFullscreenPendingDelta;
+    const curling = this.hostedFullscreenIsCurling();
+    const state = this.finiteStepper.animating ? 'leaving' : 'active';
+    const previous = this.renderedStack;
+    if (previous && previous.items === this.items && previous.cursor === cursor.index && previous.delta === delta
+        && previous.current.$implicit === item && previous.current.renderState === state
+        && previous.current.selectMode === selectMode && previous.imagesEnabled === imagesEnabled) {
+      return previous;
     }
-    return this.items[index] ?? null;
-  }
-
-  protected hostedFullscreenStackRenderState(slotOffset: number): SmartListItemRenderState {
-    if (slotOffset === 1 && this.finiteStepper.animating && this.hostedFullscreenPendingDelta !== 0) {
-      return 'active';
-    }
-    return 'default';
+    const query = this.currentQuery();
+    const context = (row: T, offset: number, renderState: SmartListItemRenderState) => {
+      const prepared = this.itemContext(row, offset, '', query, selectMode, imagesEnabled && renderState !== 'default');
+      prepared.presentation = 'fullscreen';
+      prepared.renderState = renderState;
+      return prepared;
+    };
+    const next = curling ? cursor.index : cursor.index + 1;
+    const third = curling ? next + Math.sign(delta) : cursor.index + 2;
+    this.renderedStack = {
+      items: this.items, cursor: cursor.index, delta, imagesEnabled, curling, backwards: curling && delta < 0,
+      current: context(item, index, state),
+      next: this.items[next] == null ? null : context(this.items[next], next, curling ? 'active' : 'default'),
+      third: this.items[third] == null ? null : context(this.items[third], third, 'default')
+    };
+    return this.renderedStack;
   }
 
   protected hostedFullscreenIsCurling(): boolean {
     return this.finiteStepper.animating && this.hostedFullscreenPendingDelta !== 0;
-  }
-
-  protected hostedFullscreenIsCurlingBackwards(): boolean {
-    return this.hostedFullscreenIsCurling() && this.hostedFullscreenPendingDelta < 0;
   }
 
   protected onHostedFullscreenActiveCardAnimationEnd(event: AnimationEvent): void {
@@ -1432,42 +1406,6 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
       return;
     }
     void this.completeHostedFullscreenPaginationTransition();
-  }
-
-  protected hostedFullscreenItemContext(
-    item: T,
-    renderState: SmartListItemRenderState,
-    index = this.finiteStepper.state().index
-  ): SmartListItemTemplateContext<T, TFilters> {
-    return {
-      $implicit: item,
-      index,
-      sourceItem: this.sourceItemForItem(item, index),
-      groupLabel: '',
-      query: this.currentQuery(),
-      selectMode: this.resolvedSelectMode(),
-      presentation: 'fullscreen',
-      // The active card is the only one visible on fullscreen entry. Keep the
-      // stacked previews mounted, but let their images load when they become
-      // current so they do not compete for decode and GPU memory up front.
-      imagesEnabled: this.shouldRenderHostedFullscreenOverlay() && renderState !== 'default',
-      renderState,
-      selectItem: event => this.selectSmartListItem(item, event),
-      openMenu: request => this.openItemMenu(item, request)
-    };
-  }
-
-  private hostedFullscreenResolvedCursor(): SmartListCursorState<T> {
-    const cursor = this.finiteStepper.state();
-    if (cursor.item !== null || this.items.length === 0 || cursor.index >= cursor.total) {
-      return cursor;
-    }
-    const fallbackIndex = Math.max(0, Math.min(cursor.index, this.items.length - 1));
-    return {
-      ...cursor,
-      index: fallbackIndex,
-      item: this.items[fallbackIndex] ?? null
-    };
   }
 
   private selectSmartListItem(
@@ -1496,6 +1434,7 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
   }
 
   private cacheSourceItems<TSource>(items: readonly T[], sources: readonly TSource[]): void {
+    this.invalidateRenderedRows();
     for (const [index, item] of items.entries()) {
       const identity = `${this.cacheTrackKey(item, index)}`.trim();
       if (!identity) {
@@ -1542,6 +1481,7 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
     const identity = `${this.cacheTrackKey(this.items[index] as T, index)}`.trim();
     if (identity) {
       this.sourceItemByIdentity.set(identity, source);
+      this.invalidateRenderedRows();
     }
   }
 
@@ -1555,42 +1495,20 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
     });
   }
 
-  protected hostedFullscreenEmptyLabel(): string {
-    if (this.isLoadingActive()) {
-      return 'Loading more items';
+  private emptyContent(fullscreen: boolean) {
+    const label = this.resolveText(this.config.emptyLabel, this.i18n.translate('no.items'));
+    const description = this.resolveText(this.config.emptyDescription, '');
+    if (fullscreen && this.isLoadingActive()) {
+      return { label, description, fullscreenLabel: 'Loading more items',
+        fullscreenDescription: 'Preloading the next stack in the background.' };
     }
-    if (this.config.emptyLabel !== undefined) {
-      return this.emptyLabel();
-    }
-    if (this.items.length > 0 || this.total > 0) {
-      return 'No cards available';
-    }
-    return this.emptyLabel();
-  }
-
-  protected hostedFullscreenEmptyDescription(): string {
-    if (this.isLoadingActive()) {
-      return 'Preloading the next stack in the background.';
-    }
-    if (this.config.emptyDescription !== undefined) {
-      return this.emptyDescription();
-    }
-    if (this.items.length > 0 || this.total > 0) {
-      return 'Wait for more cards to load or adjust the current filter.';
-    }
-    return this.emptyDescription();
-  }
-
-  protected emptyLabel(): string {
-    return this.resolveText(this.config.emptyLabel, this.i18n.translate('no.items'));
-  }
-
-  protected emptyDescription(): string {
-    return this.resolveText(this.config.emptyDescription, '');
-  }
-
-  protected resolvedItemTemplate(): TemplateRef<SmartListItemTemplateContext<T, TFilters>> | null {
-    return this.itemTemplate;
+    const exhausted = fullscreen && (this.items.length > 0 || this.total > 0);
+    return {
+      label, description,
+      fullscreenLabel: exhausted && this.config.emptyLabel === undefined ? 'No cards available' : label,
+      fullscreenDescription: exhausted && this.config.emptyDescription === undefined
+        ? 'Wait for more cards to load or adjust the current filter.' : description
+    };
   }
 
   protected hasPageItems(): boolean {
@@ -1601,6 +1519,9 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
     return this.activePageAdapter?.variant(this.config, this.currentBaseQuery()) === 'counter';
   }
 
+  private readonly pageItemKey = (index: number, item: T) => this.pageTrackKey(index, item);
+  private readonly pageItemContext = (item: T, index: number) => this.itemContext(item, index, '');
+
   protected pageCardModel(): SmartListPageCardModel<T, TFilters> {
     return {
       mode: this.currentViewMode as SmartListPageMode,
@@ -1609,10 +1530,10 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
       query: this.currentQuery(),
       variant: this.isCounterPageVariant() ? 'counter' : 'default',
       touching: this.isTouchingSurface,
-      trackByItem: (index, item) => this.pageTrackKey(index, item),
+      trackByItem: this.pageItemKey,
       itemTemplate: this.itemTemplate,
       itemTemplateInjector: this.itemTemplateInjector,
-      itemContext: (item, index) => this.itemContext(item, index, ''),
+      itemContext: this.pageItemContext,
       onItemSelect: this.selectPageCardItem
     };
   }
@@ -1649,6 +1570,7 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
     this.suppressVisibleLoadingProgress = false;
     this.finiteStepper.reset({ notify: false });
     this.items = [];
+    this.invalidateRenderedRows();
     this.groups = [];
     this.pages = [];
     this.total = 0;
@@ -1667,7 +1589,7 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
       this.stepper.clearWindow();
       this.emitState();
       this.resetScrollSoon();
-      void this.loadInitialListPages();
+      void this.loadInitialListPage();
       return;
     }
     this.stepper.ensureWindow();
@@ -1691,7 +1613,7 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
   }
 
   private async pollVisibleItems(query: ListQuery<TFilters>, signal?: AbortSignal): Promise<void> {
-    const loader = this.resolveLoadPage();
+    const loader = this.loadPage;
     const pollDelta = this.config.pollDelta;
     if (
       signal?.aborted
@@ -1828,25 +1750,15 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
     return true;
   }
 
-  private async loadInitialListPages(): Promise<void> {
-    const initialPageCount = this.initialPageCount();
-    for (let page = 0; page < initialPageCount; page += 1) {
-      await this.loadNextPage({
-        isInitial: page === 0,
-        applyInitialAnchor: true
-      });
-      if (!this.hasMore) {
-        this.scheduleFinalInitialListAnchor();
-        return;
-      }
-    }
+  private async loadInitialListPage(): Promise<void> {
+    await this.loadNextPage({ isInitial: true, applyInitialAnchor: true });
     this.scheduleFinalInitialListAnchor();
   }
 
   private async loadNextPage(options: { isInitial?: boolean; applyInitialAnchor?: boolean } = {}): Promise<void> {
     const isInitial = options.isInitial === true;
     const applyInitialAnchor = options.applyInitialAnchor === true;
-    const loader = this.resolveLoadPage();
+    const loader = this.loadPage;
     if (!loader || this.currentViewMode !== 'list') {
       this.loading = false;
       this.initialLoading = false;
@@ -1864,7 +1776,7 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
     const sequence = ++this.loadSequence;
     const shouldSuppressVisibleLoadingProgress = !isInitial
       && this.currentViewMode === 'list'
-      && this.resolvedPresentation() === 'fullscreen'
+      && this.presentation === 'fullscreen'
       && this.items.length > 0
       && !this.resolveConfigValue(this.config.showBackgroundLoadingProgress, false);
     this.suppressVisibleLoadingProgress = shouldSuppressVisibleLoadingProgress;
@@ -1984,7 +1896,7 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
   }
 
   private async loadPageWindow(): Promise<void> {
-    const loader = this.resolveLoadPage();
+    const loader = this.loadPage;
     if (!loader || !this.isPageMode()) {
       this.loading = false;
       this.initialLoading = false;
@@ -2063,6 +1975,7 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
     this.total = Math.max(nextItems.length, total);
     this.pageIndex = 0;
     this.hasMore = false;
+    this.invalidateRenderedRows();
     this.groups = [];
     this.finiteStepper.syncBounds();
     this.stepper.applySnapshot();
@@ -2218,10 +2131,6 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
     const preloadAnchor = itemElements[Math.max(0, itemElements.length - 3)];
     const viewportBottom = scrollElement.scrollTop + scrollElement.clientHeight;
     return viewportBottom >= preloadAnchor.offsetTop;
-  }
-
-  private initialPageCount(): number {
-    return Math.max(1, Math.trunc(this.config.initialPageCount ?? 1));
   }
 
   private listLoadTriggerEdge(): SmartListLoadTriggerEdge {
@@ -2857,6 +2766,7 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
   }
 
   private syncGroups(): void {
+    this.invalidateRenderedRows();
     if (this.currentViewMode !== 'list') {
       this.resolvedListTrackKeys = [];
       this.groups = [];
@@ -2916,6 +2826,7 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
     this.total = snapshot.activeTotal;
     this.pageIndex = 0;
     this.hasMore = false;
+    this.invalidateRenderedRows();
     this.groups = [];
     this.stickyLabel = snapshot.stickyLabel || this.resolveEmptyStickyLabel();
     this.finiteStepper.syncBounds();
@@ -2999,7 +2910,7 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
       const scrollOffset = Math.max(0, target.scrollLeft);
       this.scrollable = maxHorizontalScroll > 1;
       this.progress = maxHorizontalScroll > 1
-        ? clampNumber(scrollOffset / maxHorizontalScroll, 0, 1)
+        ? clampProgress(scrollOffset / maxHorizontalScroll)
         : 0;
       return;
     }
@@ -3009,7 +2920,7 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
       : target.scrollTop;
     this.scrollable = maxVerticalScroll > 1;
     this.progress = maxVerticalScroll > 1
-      ? clampNumber(scrollOffset / maxVerticalScroll, 0, 1)
+      ? clampProgress(scrollOffset / maxVerticalScroll)
       : 0;
   }
 
@@ -3245,20 +3156,20 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
   }
 
   private isCompactHorizontalViewport(): boolean {
-    return this.isMobileViewport();
+    return isMobileViewport();
   }
 
   private shouldUseHorizontalMobileStepper(): boolean {
     return this.currentViewMode === 'list'
       && this.isHorizontalList()
       && this.resolvedMobileStepper()
-      && this.isMobileViewport();
+      && isMobileViewport();
   }
 
   private shouldUseTimelineMobileStepper(): boolean {
     return this.isTimelineMode()
       && this.resolvedMobileStepper()
-      && this.isMobileViewport();
+      && isMobileViewport();
   }
 
   private usesTimelineViewportScroll(scrollElement: HTMLDivElement | null): boolean {
@@ -3301,19 +3212,10 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
     const maxScrollLeft = Math.max(0, scrollElement.scrollWidth - scrollElement.clientWidth);
     this.scrollable = maxScrollLeft > 1;
     this.progress = maxScrollLeft > 0
-      ? clampNumber(scrollElement.scrollLeft / maxScrollLeft, 0, 1)
+      ? clampProgress(scrollElement.scrollLeft / maxScrollLeft)
       : 0;
     this.emitState();
     this.cdr.markForCheck();
-  }
-
-  private isMobileViewport(): boolean {
-    const breakpointPx = SmartListComponent.DEFAULT_MOBILE_BREAKPOINT_PX;
-    const matcher = globalThis.matchMedia?.(`(max-width: ${breakpointPx}px)`);
-    if (matcher) {
-      return matcher.matches;
-    }
-    return (globalThis.innerWidth ?? Number.POSITIVE_INFINITY) <= breakpointPx;
   }
 
   private beginHorizontalListScroll(scrollElement: HTMLDivElement): void {
@@ -3437,7 +3339,7 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
 
   private updateAutoFooterSpacerHeight(scrollElement?: HTMLDivElement | null): void {
     void scrollElement;
-    if (this.resolvedPresentation() === 'fullscreen') {
+    if (this.presentation === 'fullscreen') {
       this.autoFooterSpacerHeightPx = 0;
       return;
     }
@@ -3894,16 +3796,9 @@ private updateListSnapNearEndSuppression(scrollElement?: HTMLDivElement | null):
     };
   }
 
-  private resolvedHeaderProgressMode(): 'surface' | 'cursor' {
-    return this.resolvedPresentation() === 'fullscreen' && this.resolvedPaginationMode() !== 'scroll'
-      ? 'cursor'
-      : 'surface';
-  }
-
-  private shouldUseHostedFullscreenPagination(): boolean {
-    return this.currentViewMode === 'list'
-      && this.resolvedPresentation() === 'fullscreen'
-      && this.resolvedPaginationMode() !== 'scroll';
+  private shouldUseHostedFullscreenPagination(mode?: SmartListPaginationMode): boolean {
+    return this.currentViewMode === 'list' && this.presentation === 'fullscreen'
+      && (mode ?? this.resolvedPaginationMode()) !== 'scroll';
   }
 
   private alignRetainedListToFullscreenCursor(): void {
@@ -4122,7 +4017,7 @@ private updateListSnapNearEndSuppression(scrollElement?: HTMLDivElement | null):
     this.hostedFullscreenPendingDelta = normalizedDelta;
     this.hostedFullscreenCompletingTransition = false;
     this.finiteStepper.beginTransition(currentItem);
-    if (this.currentViewMode === 'list' && this.resolvedPresentation() === 'fullscreen' && this.hasMore && !this.loading) {
+    if (this.currentViewMode === 'list' && this.presentation === 'fullscreen' && this.hasMore && !this.loading) {
       const remaining = this.items.length - (this.finiteStepper.index + 1);
       if (remaining <= SmartListComponent.HOSTED_FULLSCREEN_STACK_SIZE - 1) {
         void this.loadNextPage();
@@ -4186,25 +4081,20 @@ private updateListSnapNearEndSuppression(scrollElement?: HTMLDivElement | null):
   }
 
   private currentBaseQuery(page = this.pageIndex): ListQuery<TFilters> {
-    const activeView = this.activeViewConfig();
     const baseQuery = this.query ?? {};
-    const nextFilters = {
-      ...((this.config.defaultFilters ?? {}) as TFilters),
-      ...(((baseQuery.filters ?? {}) as TFilters)),
-      ...((this.filters ?? {}) as TFilters)
-    } as TFilters;
-    const pageSize = this.resolveEffectivePageSize(this.currentViewKey);
+    const nextFilters = { ...this.config.defaultFilters, ...baseQuery.filters } as TFilters;
+    const pageSize = this.resolveEffectivePageSize();
     const query: ListQuery<TFilters> = {
       page: this.currentViewMode === 'list' ? page : 0,
       pageSize,
       cursor: this.currentViewMode === 'list' ? this.nextPageCursor : undefined,
-      sort: this.sort ?? baseQuery.sort ?? this.config.defaultSort,
-      direction: this.direction ?? baseQuery.direction ?? this.config.defaultDirection,
+      sort: baseQuery.sort ?? this.config.defaultSort,
+      direction: baseQuery.direction ?? this.config.defaultDirection,
       filters: Object.keys(nextFilters as object).length > 0 ? nextFilters : undefined,
       groupBy: this.currentViewMode === 'list'
-        ? this.groupBy ?? baseQuery.groupBy ?? activeView?.groupBy ?? this.config.defaultGroupBy
+        ? baseQuery.groupBy ?? this.config.defaultGroupBy
         : undefined,
-      view: this.currentViewKey ?? baseQuery.view ?? undefined
+      view: this.currentViewKey ?? undefined
     };
     return query;
   }
@@ -4224,34 +4114,11 @@ private updateListSnapNearEndSuppression(scrollElement?: HTMLDivElement | null):
     };
   }
 
-  private resolveLoadPage(): SmartListLoadPage<T, TFilters> | null {
-    const viewKey = this.currentViewKey ?? '';
-    return this.activeViewConfig()?.loadPage
-      ?? this.loaders?.[viewKey]
-      ?? this.loadPage;
-  }
-
   private resolveViewKey(): string | null {
-    const explicit = this.view?.trim();
-    if (explicit) {
-      return explicit;
-    }
-    const queryView = this.query?.view?.trim();
-    if (queryView) {
-      return queryView;
-    }
-    const configDefault = this.config.defaultView?.trim();
-    if (configDefault) {
-      return configDefault;
-    }
-    return this.config.views?.[0]?.key ?? null;
+    return this.query?.view?.trim() || this.config.defaultView?.trim() || null;
   }
 
-  private resolveViewMode(viewKey: string | null = this.currentViewKey): SmartListViewMode {
-    const activeView = this.activeViewConfig(viewKey);
-    if (activeView?.mode) {
-      return activeView.mode;
-    }
+  private resolveViewMode(viewKey: string | null): SmartListViewMode {
     if (viewKey === 'month' || viewKey === 'week' || viewKey === 'timeline') {
       return viewKey;
     }
@@ -4261,13 +4128,6 @@ private updateListSnapNearEndSuppression(scrollElement?: HTMLDivElement | null):
   private pageAdapterForMode(mode: SmartListPageMode): AnySmartListPageAdapter<T, TFilters> | null {
     return SmartListCalendarAdapter.getInstance<T, TFilters>(mode)
       ?? SmartListTimelineAdapter.getInstance<T, TFilters>(mode);
-  }
-
-  private activeViewConfig(viewKey: string | null = this.currentViewKey): SmartListViewConfig<T, TFilters> | null {
-    if (!viewKey) {
-      return null;
-    }
-    return this.config.views?.find(view => view.key === viewKey) ?? null;
   }
 
   private resolveEmptyStickyLabel(): string {
@@ -4331,15 +4191,6 @@ private updateListSnapNearEndSuppression(scrollElement?: HTMLDivElement | null):
     return error instanceof Error && error.name === 'AbortError';
   }
 
-  protected hostedFullscreenStackItemIndex(slotOffset: number): number {
-    const baseIndex = this.finiteStepper.state().index;
-    if (!this.finiteStepper.animating || this.hostedFullscreenPendingDelta === 0) {
-      return baseIndex + slotOffset;
-    }
-    const direction = this.hostedFullscreenPendingDelta < 0 ? -1 : 1;
-    return baseIndex + ((slotOffset - 1) * direction);
-  }
-
   private startHostedFullscreenTransitionTimer(): void {
     this.clearHostedFullscreenTransitionTimer();
     this.hostedFullscreenTransitionTimer = setTimeout(() => {
@@ -4389,12 +4240,11 @@ private updateListSnapNearEndSuppression(scrollElement?: HTMLDivElement | null):
     return this.stepper.focusAnchor;
   }
 
-  private resolveEffectivePageSize(viewKey: string | null = this.currentViewKey): number {
-    const configuredPageSize = Math.max(
-      1,
-      Math.trunc(this.activeViewConfig(viewKey)?.pageSize ?? this.config.pageSize ?? 10)
-    );
-    const mobileCap = this.mobilePageSizeCapForView(viewKey);
+  private resolveEffectivePageSize(): number {
+    const size = this.config.pageSize ?? 10;
+    const value = typeof size === 'number' ? size : size[this.currentViewMode] ?? size.list;
+    const configuredPageSize = Math.max(1, Math.trunc(value));
+    const mobileCap = this.mobilePageSizeCapForView();
     return mobileCap === null ? configuredPageSize : Math.min(configuredPageSize, mobileCap);
   }
 
@@ -4407,11 +4257,11 @@ private updateListSnapNearEndSuppression(scrollElement?: HTMLDivElement | null):
     return Math.max(1, Math.trunc(queryPageSize));
   }
 
-  private mobilePageSizeCapForView(viewKey: string | null = this.currentViewKey): number | null {
-    if (typeof window === 'undefined' || !this.isMobileViewport()) {
+  private mobilePageSizeCapForView(): number | null {
+    if (typeof window === 'undefined' || !isMobileViewport()) {
       return null;
     }
-    if (this.resolveViewMode(viewKey) !== 'list') {
+    if (this.currentViewMode !== 'list') {
       return null;
     }
     const configuredCap = this.config.mobilePageSizeCap;
@@ -4427,7 +4277,7 @@ private updateListSnapNearEndSuppression(scrollElement?: HTMLDivElement | null):
     isInitial = false,
     options: StepperLoadOptions = {}
   ): Promise<void> {
-    const loader = this.resolveLoadPage();
+    const loader = this.loadPage;
     if (!loader || !this.isPageMode()) {
       this.loading = false;
       this.initialLoading = false;
@@ -4662,7 +4512,7 @@ private updateListSnapNearEndSuppression(scrollElement?: HTMLDivElement | null):
       this.sourceItemByIdentity.delete(identity);
     }
     this.replaceVisibleItems(nextItems, {
-      total: Math.max(nextItems.length, this.total + (options.totalDelta ?? -1))
+      total: Math.max(nextItems.length, this.total + (options.totalDelta ?? nextItems.length - this.items.length))
     });
     this.emitRefresh();
     return true;
@@ -4746,7 +4596,7 @@ private updateListSnapNearEndSuppression(scrollElement?: HTMLDivElement | null):
   }
 
   private async preloadAnchorPage(anchor: Date, query: ListQuery<TFilters>): Promise<void> {
-    const loader = this.resolveLoadPage();
+    const loader = this.loadPage;
     if (!loader || !this.isPageMode()) {
       return;
     }

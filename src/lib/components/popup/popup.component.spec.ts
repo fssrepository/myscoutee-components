@@ -1,6 +1,6 @@
 import { Component, signal, ChangeDetectionStrategy } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { FORM_FLOW_BUILTIN_CONTROLS, PopupComponent, PopupPresenceStore, type PopupDateInputControl } from '../../../public-api';
+import { FORM_FLOW_BUILTIN_CONTROLS, PopupComponent, PopupPresenceStore, type PopupDateInputControl, type PopupMenuControl } from '../../../public-api';
 
 import { UI_TRANSLATIONS } from '../../../public-api';
 
@@ -19,8 +19,32 @@ class RetainedPopup { open = signal(true); }
 ` })
 class StackedPopups { childOpen = signal(false); }
 
-describe('popup date controls', () => {
+describe('popup controls', () => {
   afterEach(() => { TestBed.resetTestingModule(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+  it('shares action markup and preserves live and zero counters at both positions', () => {
+    const fixture = TestBed.createComponent(PopupComponent);
+    const value = signal(0);
+    const selected = vi.fn();
+    const action = { id: 'header', label: 'Inbox', variant: 'badge', counter: { value } };
+    fixture.componentRef.setInput('model', { title: 'Test', onAction: selected, headerActions: [action],
+      toolbarControls: [{ ...action, id: 'tool', icon: 'mail', counter: value }] });
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    const labels = () => Array.from(host.querySelectorAll('.ui-popup__action-counter'), el => el.textContent?.trim());
+    expect(labels()).toEqual([]);
+    value.set(4);
+    fixture.detectChanges();
+    expect(labels()).toEqual(['4', '4']);
+    const button = host.querySelector<HTMLButtonElement>('[data-guide-control="header"]')!;
+    expect(button.classList.contains('ui-popup__action--badge')).toBe(true);
+    expect(button.querySelector('mat-icon')).toBeNull();
+    button.click();
+    expect(selected).toHaveBeenCalledOnce();
+    value.set(0);
+    fixture.detectChanges();
+    expect(labels()).toEqual([]);
+  });
 
   it('does not load date controls for an ordinary popup', () => {
     const load = vi.spyOn(FORM_FLOW_BUILTIN_CONTROLS['date-input'], 'load');
@@ -28,6 +52,29 @@ describe('popup date controls', () => {
     fixture.componentRef.setInput('model', { title: 'Details' });
     fixture.detectChanges();
     expect(load).not.toHaveBeenCalled();
+  });
+
+  it.each(['headerControls', 'toolbarControls'])('preserves the group action and its context in %s', position => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {},
+      addListener() {}, removeListener() {} }));
+    const item = { id: 'preview', label: 'Preview', icon: 'visibility', context: { documentId: 'draft' } };
+    const control: PopupMenuControl = {
+      kind: 'menu', id: 'documents', menuKind: 'inline', guideFieldId: 'document-menu',
+      model: { groups: [{ id: 'actions', items: [item] }] }
+    };
+    const fixture = TestBed.createComponent(PopupComponent);
+    const onMenuSelect = vi.fn();
+    fixture.componentRef.setInput('model', { title: 'Details', [position]: [control], onMenuSelect });
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const menu = root.querySelector('[data-guide-control="documents"]');
+    expect(menu?.getAttribute('data-guide-field')).toBe('document-menu');
+    const button = menu?.querySelector<HTMLButtonElement>('[data-guide-item="preview"]');
+    expect(button).toBeTruthy();
+    button!.click();
+    expect(onMenuSelect).toHaveBeenCalledExactlyOnceWith({
+      control, itemSelect: expect.objectContaining({ id: item.id, context: item.context })
+    });
   });
 
   it.each(['header', 'toolbar-start', 'toolbar-end'])('keeps the %s action and its event context in the shared template', location => {

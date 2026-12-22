@@ -253,23 +253,19 @@ export class UiDateUtils {
     return `${year}-${month}`;
   }
 
-  static toIsoDateTime(value: Date): string {
-    const year = value.getFullYear();
-    const month = `${value.getMonth() + 1}`.padStart(2, '0');
-    const day = `${value.getDate()}`.padStart(2, '0');
+  static toIsoTimeLocal(value: Date): string {
     const hours = `${value.getHours()}`.padStart(2, '0');
     const minutes = `${value.getMinutes()}`.padStart(2, '0');
-    const seconds = `${value.getSeconds()}`.padStart(2, '0');
-    return `${year}-${month}-${day}T${hours}:${minutes}:${seconds}`;
+    return `${hours}:${minutes}`;
   }
 
   static toIsoDateTimeLocal(value: Date): string {
-    const year = value.getFullYear();
-    const month = `${value.getMonth() + 1}`.padStart(2, '0');
-    const day = `${value.getDate()}`.padStart(2, '0');
-    const hours = `${value.getHours()}`.padStart(2, '0');
-    const minutes = `${value.getMinutes()}`.padStart(2, '0');
-    return `${year}-${month}-${day}T${hours}:${minutes}`;
+    return `${UiDateUtils.toIsoDate(value)}T${UiDateUtils.toIsoTimeLocal(value)}`;
+  }
+
+  static toIsoDateTime(value: Date): string {
+    const seconds = `${value.getSeconds()}`.padStart(2, '0');
+    return `${UiDateUtils.toIsoDateTimeLocal(value)}:${seconds}`;
   }
 
   static isoLocalDateTimeToDate(value: string): Date | null {
@@ -282,12 +278,7 @@ export class UiDateUtils {
 
   static isoLocalTimePart(value: string): string {
     const parsed = this.isoLocalDateTimeToDate(value);
-    if (!parsed) {
-      return '12:00';
-    }
-    const hours = `${parsed.getHours()}`.padStart(2, '0');
-    const minutes = `${parsed.getMinutes()}`.padStart(2, '0');
-    return `${hours}:${minutes}`;
+    return parsed ? this.toIsoTimeLocal(parsed) : '12:00';
   }
 
   static applyDatePartToIsoLocal(current: string, date: Date | null): string {
@@ -317,9 +308,7 @@ export class UiDateUtils {
     if (!value) {
       return current;
     }
-    const hours = value.getHours();
-    const minutes = value.getMinutes();
-    return this.applyTimePartToIsoLocal(current, `${`${hours}`.padStart(2, '0')}:${`${minutes}`.padStart(2, '0')}`);
+    return this.applyTimePartToIsoLocal(current, this.toIsoTimeLocal(value));
   }
 
   static dateOnly(value: Date): Date {

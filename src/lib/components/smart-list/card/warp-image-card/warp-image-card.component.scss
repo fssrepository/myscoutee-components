@@ -1,3 +1,5 @@
+@use '../../../../../../styles/viewport' as ui;
+
 :host {
   display: block;
   min-width: 0;
@@ -159,7 +161,7 @@
   background: color-mix(in srgb, var(--deployment-card-orange, #dc5b3c) 13%, #ffffff);
 }
 
-@media (max-width: 760px) {
+@include ui.mobile {
   .ui-warp-image-card {
     border-radius: 24px;
   }

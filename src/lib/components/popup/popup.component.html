@@ -14,11 +14,11 @@
   [style.z-index]="effectiveZIndex"
 >
   @if (popupModel.backdrop !== false) {
-    <div class="ui-popup__backdrop" [ngClass]="backdropToneClass()" (click)="onBackdropClick($event)"></div>
+    <div class="ui-popup__backdrop" [class]="backdropClass" (click)="onBackdropClick($event)"></div>
   }
   <section
     class="ui-popup__panel"
-    [ngClass]="[panelSizeClass(), panelHeightClass()]"
+    [class]="panelClasses"
     [class.ui-popup__panel--overflow-visible]="popupModel.bodyLayout === 'overflow'"
     role="dialog"
     [attr.aria-modal]="popupModel.backdrop === false ? null : 'true'"
@@ -28,7 +28,7 @@
     (click)="onPanelClick($event)"
   >
     @if (hasHeader) {
-      <header [attr.data-guide-field]="guideContext ? 'overview' : null" class="ui-popup__header" [ngClass]="[headerToneClass(), headerLayoutClass(), headerPaletteClass(), headerTitleToneClass()]">
+      <header [attr.data-guide-field]="guideContext ? 'overview' : null" class="ui-popup__header" [class]="headerClasses">
         <div class="ui-popup__title">
           @if (popupModel.headerLabel) {
             <span class="ui-popup__label" [attr.data-i18n-ignore]="popupModel.translateHeaderLabel === false ? '' : null">
@@ -67,50 +67,24 @@
             </p>
           }
         </div>
-        @if (hasHeaderControls) {
+        @if (headerControls.length) {
           <div class="ui-popup__header-controls">
-            @for (control of headerControls; track control.id) {
-              <ng-container *ngTemplateOutlet="popupControl; context: { $implicit: control }"></ng-container>
+            @for (view of headerControls; track view.control.id) {
+              <ng-container *ngTemplateOutlet="popupControl; context: { $implicit: view }"></ng-container>
             }
           </div>
         }
-        <div class="ui-popup__header-actions" [class.ui-popup__header-actions--empty]="!hasHeaderBadge && !hasHeaderActions && !showClose">
+        <div class="ui-popup__header-actions" [class.ui-popup__header-actions--empty]="!hasHeaderBadge && !headerActions.length && !showClose">
           @if (popupModel.headerBadge) {
             <span class="ui-popup__badge" [attr.data-tone]="popupModel.headerBadgeTone ?? 'neutral'" [attr.data-i18n-ignore]="popupModel.translateHeaderBadge === false ? '' : null">
               {{ popupModel.translateHeaderBadge === false ? popupModel.headerBadge : (popupModel.headerBadge | i18n) }}
             </span>
           }
-          @for (headerAction of headerActions; track headerAction.id) {
-            <button
-              type="button"
-              class="ui-popup__action"
-              [attr.data-guide-control]="headerAction.id"
-              [attr.data-guide-field]="headerAction.guideFieldId ?? null"
-              [attr.data-guide-activate-on-step]="headerAction.guideActivateOnStep ? 'true' : null"
-              [attr.data-guide-active]="headerAction.guideActivateOnStep ? (headerAction.active ? 'true' : 'false') : null"
-              [ngClass]="actionPaletteClass(headerAction)"
-              [class.ui-popup__action--active]="headerAction.active"
-              [class.ui-popup__action--badge]="headerAction.variant === 'badge'"
-              [class.ui-popup__action--icon-only]="!headerAction.label"
-              [class.ui-popup__action--large-icon]="headerAction.iconSize === 'large'"
-              [class.ui-popup__action--compact-mobile]="headerAction.compactOnMobile"
-              [disabled]="headerAction.disabled"
-              [attr.aria-label]="(headerAction.ariaLabel || headerAction.label || headerAction.id) | i18n"
-              (click)="selectAction(headerAction, $event)"
-            >
-              @if (headerAction.icon) {
-                <mat-icon [class.ui-popup__icon--mirrored]="headerAction.mirrorIcon">{{ headerAction.icon }}</mat-icon>
-              }
-              @if (headerAction.label) {
-                <span class="ui-popup__action-label">{{ headerAction.label | i18n }}</span>
-              }
-              @if (actionCounterValue(headerAction)) {
-                <span class="ui-popup__action-counter">{{ actionCounterValue(headerAction) }}</span>
-              }
-            </button>
+          @for (view of headerActions; track view.control.id) {
+            <ng-container *ngTemplateOutlet="popupControl; context: { $implicit: view, header: true }"></ng-container>
           }
           @if (showClose) {
-            <button type="button" class="ui-popup__close" data-guide-control="close" (click)="emitClose($event)" [attr.aria-label]="closeAriaLabel | i18n">
+            <button type="button" class="ui-popup__close" data-guide-control="close" (click)="emitClose($event)" [attr.aria-label]="closeLabel | i18n">
               <mat-icon>close</mat-icon>
             </button>
           }
@@ -119,29 +93,29 @@
     }
 
     @if (!hasHeader && showClose) {
-      <button type="button" class="ui-popup__close ui-popup__close--floating" data-guide-control="close" (click)="emitClose($event)" [attr.aria-label]="closeAriaLabel | i18n">
+      <button type="button" class="ui-popup__close ui-popup__close--floating" data-guide-control="close" (click)="emitClose($event)" [attr.aria-label]="closeLabel | i18n">
         <mat-icon>close</mat-icon>
       </button>
     }
 
-    @if (hasToolbar) {
+    @if (toolbarStartControls.length || toolbarEndControls.length) {
       <div
         class="ui-popup__toolbar"
         [class.ui-popup__toolbar--mobile-start]="popupModel.toolbarMobileAlign === 'start'"
         [class.ui-popup__toolbar--mobile-center]="popupModel.toolbarMobileAlign === 'center'"
         [class.ui-popup__toolbar--mobile-end]="popupModel.toolbarMobileAlign === 'end'"
       >
-        @if (hasToolbarStartControls) {
+        @if (toolbarStartControls.length) {
           <div class="ui-popup__toolbar-group ui-popup__toolbar-group--start">
-            @for (control of toolbarStartControls; track control.id) {
-              <ng-container *ngTemplateOutlet="popupControl; context: { $implicit: control }"></ng-container>
+            @for (view of toolbarStartControls; track view.control.id) {
+              <ng-container *ngTemplateOutlet="popupControl; context: { $implicit: view }"></ng-container>
             }
           </div>
         }
-        @if (hasToolbarEndControls) {
+        @if (toolbarEndControls.length) {
           <div class="ui-popup__toolbar-group ui-popup__toolbar-group--end">
-            @for (control of toolbarEndControls; track control.id) {
-              <ng-container *ngTemplateOutlet="popupControl; context: { $implicit: control }"></ng-container>
+            @for (view of toolbarEndControls; track view.control.id) {
+              <ng-container *ngTemplateOutlet="popupControl; context: { $implicit: view }"></ng-container>
             }
           </div>
         }
@@ -151,32 +125,31 @@
     @if (popupModel.errorMessage) {
       <p class="ui-popup__error" role="alert">{{ popupModel.errorMessage | i18n }}</p>
     }
-    <div class="ui-popup__body" [ngClass]="bodyLayoutClass()">
+    <div class="ui-popup__body" [class]="bodyClass">
       <ng-content></ng-content>
     </div>
   </section>
 </div>
 
-<ng-template #popupControl let-control>
-  @if (isMenuControl(control)) {
+<ng-template #popupControl let-view let-header="header">
+  @let control = view.control;
+  @if (view.menu; as menu) {
     <app-menu
       class="ui-popup__control"
       [attr.data-guide-control]="control.id"
       [attr.data-guide-field]="control.guideFieldId ?? null"
-      [kind]="control.menuKind ?? 'select'"
-      [title]="control.title ?? null"
-      [trigger]="control.trigger ?? null"
-      [items]="control.items ?? []"
-      [groups]="control.groups ?? []"
-      [model]="control.model ?? null"
-      [panelAlign]="control.panelAlign ?? 'auto'"
-      [panelMode]="control.panelMode ?? 'auto'"
-      [mobileBreakpointPx]="control.mobileBreakpointPx ?? 760"
-      [closeOnSelect]="control.closeOnSelect ?? true"
-      (itemSelect)="selectMenuItem(control, $event)"
+      [kind]="menu.kind"
+      [title]="menu.title"
+      [trigger]="menu.trigger"
+      [items]="menu.items"
+      [model]="menu.model"
+      [panelAlign]="menu.panelAlign"
+      [panelMode]="menu.panelMode"
+      [closeOnSelect]="menu.closeOnSelect"
+      (itemSelect)="menu.select($event)"
     ></app-menu>
-  } @else if (isDateInputControl(control)) {
-    <ng-container [formFlowControl]="dateControlContext(control)" [controlInjector]="dateControlInjector"
+  } @else if (view.date) {
+    <ng-container [formFlowControl]="view.date" [controlInjector]="dateControlInjector"
       [controlAttributes]="{ class: 'ui-popup__date-input', 'data-guide-control': control.id,
         'data-guide-field': control.guideFieldId ?? null }" />
   } @else {
@@ -187,8 +160,9 @@
       [attr.data-guide-field]="control.guideFieldId ?? null"
       [attr.data-guide-activate-on-step]="control.guideActivateOnStep ? 'true' : null"
       [attr.data-guide-active]="control.guideActivateOnStep ? (control.active ? 'true' : 'false') : null"
-      [ngClass]="actionPaletteClass(control)"
+      [class]="'ui-popup__action--' + (control.palette ?? 'default')"
       [class.ui-popup__action--active]="control.active"
+      [class.ui-popup__action--badge]="header && control.variant === 'badge'"
       [class.ui-popup__action--icon-only]="!control.label"
       [class.ui-popup__action--large-icon]="control.iconSize === 'large'"
       [class.ui-popup__action--compact-mobile]="control.compactOnMobile"
@@ -196,12 +170,14 @@
       [attr.aria-label]="(control.ariaLabel || control.label || control.id) | i18n"
       (click)="selectAction(control, $event)"
     >
-      <mat-icon [class.ui-popup__icon--mirrored]="control.mirrorIcon">{{ control.icon }}</mat-icon>
+      @if (control.icon || !header) {
+        <mat-icon [class.ui-popup__icon--mirrored]="control.mirrorIcon">{{ control.icon }}</mat-icon>
+      }
       @if (control.label) {
         <span class="ui-popup__action-label">{{ control.label | i18n }}</span>
       }
-      @if (actionCounterValue(control)) {
-        <span class="ui-popup__action-counter">{{ actionCounterValue(control) }}</span>
+      @if (view.liveCounter ? counterText(view.liveCounter) : view.counter; as counter) {
+        <span class="ui-popup__action-counter">{{ counter }}</span>
       }
     </button>
   }

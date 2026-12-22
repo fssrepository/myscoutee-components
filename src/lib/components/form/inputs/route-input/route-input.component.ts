@@ -15,7 +15,7 @@ import {
 import { ControlValueAccessor, NG_VALUE_ACCESSOR } from '@angular/forms';
 import { MatIconModule } from '@angular/material/icon';
 
-import { UI_TRANSLATIONS } from '@fssrepository/myscoutee-components/foundation';
+import { I18nPipe } from '@fssrepository/myscoutee-components/foundation';
 import {
   RouteInputEditorStore,
   type RouteInputEditorActionRequest,
@@ -45,7 +45,7 @@ export interface RouteInputConfig {
   standalone: true,
   imports: [
     CommonModule,
-    MatIconModule
+    MatIconModule, I18nPipe
   ],
   templateUrl: './route-input.component.html',
   styleUrl: './route-input.component.scss',
@@ -71,7 +71,6 @@ export class RouteInputComponent implements ControlValueAccessor, OnDestroy {
   protected error = '';
 
   private readonly cdr = inject(ChangeDetectorRef);
-  private readonly i18n = inject(UI_TRANSLATIONS);
   private readonly formFlowPopupStore = inject(RouteInputEditorStore);
   private readonly ownerId = this.nextOwnerId();
 
@@ -138,65 +137,36 @@ export class RouteInputComponent implements ControlValueAccessor, OnDestroy {
     this.cdr.markForCheck();
   }
 
-  protected locked(): boolean {
+  protected lockedForEdit(): boolean {
     return this.readOnly || this.disabled || this.controlDisabled || this.editable() === false;
   }
 
-  protected panelTitle(): string {
-    return this.i18n.translate(this.resolveConfigValue(this.config.title, 'route'));
-  }
-
-  protected panelSubtitle(): string {
-    return this.i18n.translate(this.resolveConfigValue(this.config.subtitle, 'Set the stops for this route.'));
-  }
-
-  protected openRouteLabel(): string {
-    return this.i18n.translate(this.resolveConfigValue(this.config.openLabel, 'route.setup.open.action'));
-  }
-
-  protected emptyRouteLabel(): string {
-    return this.i18n.translate(this.locked()
-      ? this.resolveConfigValue(this.config.readOnlyEmptyLabel, 'route.empty.description')
-      : this.resolveConfigValue(this.config.emptyLabel, 'route.empty.description'));
-  }
-
-  protected routeCountLabel(): string {
-    const count = this.visibleRoutes().length;
-    return this.config.stopCountLabel?.(count) ?? `${count} ${count === 1 ? 'stop' : 'stops'}`;
-  }
-
-  protected toggleLabel(): string {
-    return this.i18n.translate(this.routeEnabled() ? 'on' : 'off');
-  }
-
-  protected summaryLabel(): string {
-    return this.i18n.translate('summary');
-  }
-
-  protected mapLabel(): string {
-    return this.i18n.translate('map');
-  }
-
-  protected mapAriaLabel(): string {
-    return this.i18n.translate(this.resolveConfigValue(this.config.mapAriaLabel, 'route.map.open.aria'));
-  }
-
-  protected visibleRoutes(): string[] {
-    return this.normalizeRoutes(this.routes);
-  }
-
-  protected hasRoute(): boolean {
-    return this.visibleRoutes().length > 0;
+  protected routeView() {
+    const locked = this.lockedForEdit();
+    const enabled = this.routeEnabled();
+    const count = this.routes.length;
+    const showStops = enabled && count > 0;
+    const config = this.config;
+    return {
+      locked, enabled, showStops,
+      title: this.resolveConfigValue(config.title, 'route'),
+      subtitle: locked ? '' : this.resolveConfigValue(config.subtitle, 'Set the stops for this route.'),
+      openLabel: locked ? '' : this.resolveConfigValue(config.openLabel, 'route.setup.open.action'),
+      mapAriaLabel: showStops ? this.resolveConfigValue(config.mapAriaLabel, 'route.map.open.aria') : '',
+      stopCount: showStops ? config.stopCountLabel?.(count) ?? `${count} ${count === 1 ? 'stop' : 'stops'}` : '',
+      emptyLabel: showStops ? '' : this.resolveConfigValue(
+        locked ? config.readOnlyEmptyLabel : config.emptyLabel, 'route.empty.description')
+    };
   }
 
   protected routeEnabled(): boolean {
-    return this.resolveConfigValue(this.config.enabled, this.hasRoute()) === true;
+    return this.resolveConfigValue(this.config.enabled, this.routes.length > 0) === true;
   }
 
   protected toggleRouteEnabled(event?: Event): void {
     event?.preventDefault();
     event?.stopPropagation();
-    if (this.locked() || this.saving) {
+    if (this.lockedForEdit() || this.saving) {
       return;
     }
     this.config.onEnabledChange?.(!this.routeEnabled());
@@ -207,7 +177,7 @@ export class RouteInputComponent implements ControlValueAccessor, OnDestroy {
   protected openRoutePopup(event?: Event): void {
     event?.preventDefault();
     event?.stopPropagation();
-    if (this.locked()) {
+    if (this.lockedForEdit()) {
       return;
     }
     this.resetWorkingRoutes();
@@ -231,7 +201,7 @@ export class RouteInputComponent implements ControlValueAccessor, OnDestroy {
   private replaceRouteDraft(routes: readonly string[], routeRowIds: readonly string[], event?: Event): void {
     event?.preventDefault();
     event?.stopPropagation();
-    if (this.locked() || this.saving) {
+    if (this.lockedForEdit() || this.saving) {
       return;
     }
     const nextRoutes = routes.length > 0 ? [...routes] : [''];
@@ -248,7 +218,7 @@ export class RouteInputComponent implements ControlValueAccessor, OnDestroy {
   }
 
   private canSaveRoute(): boolean {
-    if (this.locked() || this.saving) {
+    if (this.lockedForEdit() || this.saving) {
       return false;
     }
     return !this.routesEqual(this.normalizeRoutes(this.workingRoutes), this.routes);
@@ -271,7 +241,7 @@ export class RouteInputComponent implements ControlValueAccessor, OnDestroy {
   protected openRouteMap(event?: Event): void {
     event?.preventDefault();
     event?.stopPropagation();
-    this.formFlowPopupStore.openGoogleMapsDirections(this.normalizeRoutes(this.routes));
+    this.formFlowPopupStore.openGoogleMapsDirections([...this.routes]);
   }
 
   private resetWorkingRoutes(): void {
@@ -328,7 +298,7 @@ export class RouteInputComponent implements ControlValueAccessor, OnDestroy {
       saving: this.saving,
       error: this.error || null,
       canSave: this.canSaveRoute(),
-      readOnly: this.locked()
+      readOnly: this.lockedForEdit()
     };
   }
 
@@ -346,11 +316,9 @@ export class RouteInputComponent implements ControlValueAccessor, OnDestroy {
       : 12600;
   }
 
-  protected routeEditorComponent(): Type<unknown> | null {
-    return this.routeEditorIsOpen()
-      ? this.formFlowPopupStore.routeInputEditorComponent()
-      : null;
-  }
+  protected readonly routeEditorComponent = computed<Type<unknown> | null>(() =>
+    this.routeEditorOutletInputs().editor ? this.formFlowPopupStore.routeInputEditorComponent() : null
+  );
 
   private handleRouteEditorActionRequest(request: RouteInputEditorActionRequest): void {
     if (request.ownerId !== this.ownerId) {

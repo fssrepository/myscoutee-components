@@ -1,7 +1,7 @@
 import { inject as injectImageUrls } from '@angular/core';
 import { UI_IMAGE_URLS } from '../../../../foundation/media/image-urls';
 import { CommonModule } from '@angular/common';
-import { ChangeDetectionStrategy, Component, Input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, Input, OnChanges } from '@angular/core';
 
 import { I18nPipe } from '@fssrepository/myscoutee-components/foundation';
 import { LazyBgImageDirective } from '../../../../directives/lazy-bg-image.directive';
@@ -35,31 +35,17 @@ export interface WarpImageCardData {
   styleUrl: './warp-image-card.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush
 })
-export class WarpImageCardComponent {
+export class WarpImageCardComponent implements OnChanges {
   protected readonly fallbackImageUrl = injectImageUrls(UI_IMAGE_URLS).cardFallbackUrl;
   @Input() card: WarpImageCardData | null = null;
   @Input() headingLevel: 1 | 2 | 3 | 4 | 5 | 6 = 3;
   @Input() imagePriority: 'auto' | 'high' | 'low' = 'auto';
 
-  protected rootClassList(): string[] {
-    return [
-      'experience-item-card',
-      'ui-warp-image-card',
-      `ui-warp-image-card--${this.resolvedTone()}`
-    ];
-  }
+  protected toneClass = '';
 
-  protected resolvedTone(): WarpImageCardTone {
+  ngOnChanges(): void {
     const tone = this.card?.tone;
-    return tone === 'blue' || tone === 'purple' || tone === 'pink' || tone === 'orange'
-      ? tone
-      : 'blue';
-  }
-
-  protected visualStyle(): Record<string, string> {
-    return {
-      '--warp-image-slice-x': `${this.card?.sliceX ?? '0%'}`,
-      '--warp-image-slice-y': `${this.card?.sliceY ?? '0%'}`
-    };
+    const resolved = tone === 'purple' || tone === 'pink' || tone === 'orange' ? tone : 'blue';
+    this.toneClass = `ui-warp-image-card--${resolved}`;
   }
 }

@@ -1,3 +1,5 @@
+@use '../../../../../../styles/viewport' as ui;
+
 :host {
   display: block;
   height: 100%;
@@ -563,11 +565,11 @@
   -webkit-appearance: none;
   width: 2.18rem;
   height: 2.18rem;
-  border: 1px solid rgba(17, 33, 56, 0.2);
+  border: 1px solid rgba(37, 88, 144, 0.22);
   border-radius: 999px;
-  color: #46566f;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(239, 242, 247, 0.96) 100%);
-  box-shadow: 0 6px 14px rgba(8, 18, 34, 0.16);
+  color: #2f5f91;
+  background: linear-gradient(180deg, #ffffff 0%, #edf4fb 100%);
+  box-shadow: 0 6px 14px rgba(28, 60, 96, 0.14);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -577,20 +579,6 @@
     transform 0.14s ease,
     box-shadow 0.14s ease,
     border-color 0.2s ease;
-}
-
-.ui-text-card__select-action--palette-picker {
-  border-color: rgba(37, 88, 144, 0.22);
-  color: #2f5f91;
-  background: linear-gradient(180deg, #ffffff 0%, #edf4fb 100%);
-  box-shadow: 0 6px 14px rgba(28, 60, 96, 0.14);
-}
-
-.ui-text-card__select-action--palette-muted {
-  border-color: rgba(90, 108, 130, 0.24);
-  color: #5c6a7f;
-  background: linear-gradient(180deg, #f8fafc 0%, #edf1f6 100%);
-  box-shadow: 0 5px 12px rgba(55, 75, 101, 0.12);
 }
 
 .ui-text-card__select-action:hover:not(:disabled) {
@@ -619,7 +607,7 @@
   line-height: 1.14rem;
 }
 
-@media (max-width: 560px) {
+@include ui.mobile {
   .ui-text-card {
     grid-template-columns: minmax(0, 1fr);
   }

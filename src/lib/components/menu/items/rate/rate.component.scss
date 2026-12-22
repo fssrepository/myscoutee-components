@@ -1,3 +1,5 @@
+@use '../../../../../../styles/viewport' as ui;
+
 :host {
   display: block;
   min-width: 0;
@@ -270,7 +272,7 @@
   }
 }
 
-@media (max-width: 760px) {
+@include ui.mobile {
   :host(.rate-host--dockable) {
     position: fixed;
     bottom: 0;
@@ -307,7 +309,7 @@
 
 .rate__actions { display: inline-flex; align-items: center; gap: 0.42rem; flex: 0 0 auto; }
 
-@media (max-width: 760px) { .rate__details { height: 30px; border-radius: 10px; } }
+@include ui.mobile { .rate__details { height: 30px; border-radius: 10px; } }
 .rate__value--label {
   border-radius: 999px;
   width: auto;

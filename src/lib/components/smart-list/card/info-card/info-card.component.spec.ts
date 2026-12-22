@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { UI_IMAGE_URLS } from '@fssrepository/myscoutee-components/core';
 import { InfoCardComponent } from './info-card.component';
 
 describe('InfoCard shared overlay presentation', () => {
@@ -56,4 +57,36 @@ describe('InfoCard shared overlay presentation', () => {
     fixture.destroy();
   });
 
+
+  it('keeps badge work out of view checks and changes the image independently', () => {
+    const variantUrl = vi.fn(() => '');
+    TestBed.configureTestingModule({ providers: [{ provide: UI_IMAGE_URLS, useValue: { variantUrl } }] });
+    const fixture = TestBed.createComponent(InfoCardComponent);
+    const root: HTMLElement = fixture.nativeElement;
+    const input = {
+      id: 'list-item', title: 'Preview', imageUrls: ['one', 'two'],
+      mediaBottomEnd: { tone: 'stage-active', label: 'Active' }
+    };
+    fixture.componentRef.setInput('card', input);
+    fixture.detectChanges();
+    const bottom = fixture.componentInstance['bottom'];
+    const badge = root.querySelector('[data-guide-field="card-state-end"]')!;
+    expect(badge.classList.contains('ui-info-card__overlay-action--tone-stage-active')).toBe(true);
+    for (let i = 0; i < 20; i++) {
+      fixture.changeDetectorRef.markForCheck();
+      fixture.detectChanges();
+      expect(fixture.componentInstance['bottom']).toBe(bottom);
+    }
+    expect(variantUrl).toHaveBeenCalledExactlyOnceWith('one', 'medium');
+    root.querySelector('article')!.click();
+    fixture.detectChanges();
+    expect(variantUrl).toHaveBeenCalledTimes(2);
+    expect(variantUrl).toHaveBeenLastCalledWith('two', 'medium');
+    expect(fixture.componentInstance['bottom']).toBe(bottom);
+    fixture.componentRef.setInput('card', { ...input, mediaBottomEnd: { tone: 'green', label: 'Done' } });
+    fixture.detectChanges();
+    expect(variantUrl).toHaveBeenLastCalledWith('two', 'medium');
+    expect(badge.classList.contains('ui-info-card__overlay-action--tone-stage-active')).toBe(false);
+    expect(badge.textContent).toContain('Done');
+  });
 });

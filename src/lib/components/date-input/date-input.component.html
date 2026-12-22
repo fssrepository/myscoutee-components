@@ -1,32 +1,32 @@
-@if (isTimeOnly()) {
+@if (view.timeOnly) {
   <div class="date-input date-input--time">
     <label class="date-input__field">
-      @if (label) {
-        <span class="date-input__label">{{ label }}@if (required) { <strong>*</strong> }</span>
+      @if (view.label) {
+        <span class="date-input__label">{{ view.label }}@if (view.required) { <strong>*</strong> }</span>
       }
       <div class="date-input__row">
         <mat-form-field appearance="outline" class="date-input__material date-input__material--time" subscriptSizing="dynamic">
           <input
             matInput
             [matTimepicker]="timeOnlyPicker"
-            [matTimepickerOpenOnClick]="timeOpenOnClick()"
+            [matTimepickerOpenOnClick]="view.timeOpenOnClick"
             [ngModel]="singleTimeValue"
             (ngModelChange)="onTimeOnlyChange($event)"
             (blur)="markTouched()"
-            [disabled]="inputDisabled()"
+            [disabled]="view.disabled"
           />
           <button
             matSuffix
             type="button"
             class="date-input__toggle"
-            [class.date-input__toggle--open]="isPickerOpen('time')"
-            [attr.aria-pressed]="isPickerOpen('time')"
-            [disabled]="inputDisabled()"
+            [class.date-input__toggle--open]="openPickers['time'] === true"
+            [attr.aria-pressed]="openPickers['time'] === true"
+            [disabled]="view.disabled"
             (mousedown)="$event.preventDefault()"
-            (click)="toggleTimePicker(timeOnlyPicker, 'time', $event)"
+            (click)="togglePicker(timeOnlyPicker, 'time', $event)"
             [attr.aria-label]="'date.input.toggle.time.aria' | i18n"
           >
-            <mat-icon>{{ pickerIcon('time', 'schedule') }}</mat-icon>
+            <mat-icon>{{ openPickers['time'] ? 'close' : 'schedule' }}</mat-icon>
           </button>
           <mat-timepicker
             #timeOnlyPicker
@@ -37,51 +37,51 @@
       </div>
     </label>
   </div>
-} @else if (isCompactRange()) {
+} @else if (view.compact) {
   <div class="date-input date-input--range-compact">
     <label class="date-input__field">
       <div class="date-input__row">
         <mat-form-field appearance="outline" class="date-input__material date-input__material--range" subscriptSizing="dynamic">
           <mat-date-range-input
             [rangePicker]="rangePicker"
-            [min]="resolvedStartMin()"
-            [max]="resolvedEndMax()"
+            [min]="view.startMin"
+            [max]="view.endMax"
           >
             <input
               matStartDate
               [ngModel]="startDateValue"
               (ngModelChange)="onStartDateChange($event)"
               (blur)="markTouched()"
-              [min]="resolvedStartMin()"
-              [max]="resolvedStartMax()"
-              [disabled]="inputDisabled()"
-              [placeholder]="startPlaceholder"
-              [attr.aria-label]="startLabel | i18n"
+              [min]="view.startMin"
+              [max]="view.startMax"
+              [disabled]="view.disabled"
+              [placeholder]="view.startPlaceholder"
+              [attr.aria-label]="view.startLabel | i18n"
             />
             <input
               matEndDate
               [ngModel]="endDateValue"
               (ngModelChange)="onEndDateChange($event)"
               (blur)="markTouched()"
-              [min]="resolvedEndMin()"
-              [max]="resolvedEndMax()"
-              [disabled]="inputDisabled()"
-              [placeholder]="endPlaceholder"
-              [attr.aria-label]="endLabel | i18n"
+              [min]="view.endMin"
+              [max]="view.endMax"
+              [disabled]="view.disabled"
+              [placeholder]="view.endPlaceholder"
+              [attr.aria-label]="view.endLabel | i18n"
             />
           </mat-date-range-input>
           <button
             matSuffix
             type="button"
             class="date-input__toggle"
-            [class.date-input__toggle--open]="isPickerOpen('range-date')"
-            [attr.aria-pressed]="isPickerOpen('range-date')"
-            [disabled]="inputDisabled()"
+            [class.date-input__toggle--open]="openPickers['range-date'] === true"
+            [attr.aria-pressed]="openPickers['range-date'] === true"
+            [disabled]="view.disabled"
             (mousedown)="$event.preventDefault()"
-            (click)="toggleDateRangePicker(rangePicker, 'range-date', $event)"
+            (click)="togglePicker(rangePicker, 'range-date', $event)"
             [attr.aria-label]="'date.input.toggle.range.aria' | i18n"
           >
-            <mat-icon>{{ pickerIcon('range-date', 'calendar_month') }}</mat-icon>
+            <mat-icon>{{ openPickers['range-date'] ? 'close' : 'calendar_month' }}</mat-icon>
           </button>
           <mat-date-range-picker
             #rangePicker
@@ -92,10 +92,10 @@
       </div>
     </label>
   </div>
-} @else if (isRange()) {
-  <div class="date-input date-input--range" [class.date-input--with-time]="hasTime()">
+} @else if (view.range) {
+  <div class="date-input date-input--range" [class.date-input--with-time]="view.withTime">
     <label class="date-input__field">
-      <span class="date-input__label">{{ startLabel | i18n }}@if (startRequired) { <strong>*</strong> }</span>
+      <span class="date-input__label">{{ view.startLabel | i18n }}@if (view.startRequired) { <strong>*</strong> }</span>
       <div class="date-input__row">
         <mat-form-field appearance="outline" class="date-input__material date-input__material--date" subscriptSizing="dynamic">
           <input
@@ -104,23 +104,23 @@
             [ngModel]="startDateValue"
             (ngModelChange)="onStartDateChange($event)"
             (blur)="markTouched()"
-            [min]="resolvedStartMin()"
-            [max]="resolvedStartMax()"
-            [disabled]="inputDisabled()"
-            [placeholder]="startPlaceholder"
+            [min]="view.startMin"
+            [max]="view.startMax"
+            [disabled]="view.disabled"
+            [placeholder]="view.startPlaceholder"
           />
           <button
             matSuffix
             type="button"
             class="date-input__toggle"
-            [class.date-input__toggle--open]="isPickerOpen('start-date')"
-            [attr.aria-pressed]="isPickerOpen('start-date')"
-            [disabled]="inputDisabled()"
+            [class.date-input__toggle--open]="openPickers['start-date'] === true"
+            [attr.aria-pressed]="openPickers['start-date'] === true"
+            [disabled]="view.disabled"
             (mousedown)="$event.preventDefault()"
-            (click)="toggleDatePicker(startPicker, 'start-date', $event)"
+            (click)="togglePicker(startPicker, 'start-date', $event)"
             [attr.aria-label]="'date.input.toggle.start.date.aria' | i18n"
           >
-            <mat-icon>{{ pickerIcon('start-date', 'calendar_month') }}</mat-icon>
+            <mat-icon>{{ openPickers['start-date'] ? 'close' : 'calendar_month' }}</mat-icon>
           </button>
           <mat-datepicker
             #startPicker
@@ -128,29 +128,29 @@
             (closed)="setPickerOpen('start-date', false)"
           ></mat-datepicker>
         </mat-form-field>
-        @if (hasTime()) {
+        @if (view.withTime) {
           <mat-form-field appearance="outline" class="date-input__material date-input__material--time" subscriptSizing="dynamic">
             <input
               matInput
               [matTimepicker]="startTimePicker"
-              [matTimepickerOpenOnClick]="timeOpenOnClick()"
+              [matTimepickerOpenOnClick]="view.timeOpenOnClick"
               [ngModel]="startTimeValue"
               (ngModelChange)="onStartTimeChange($event)"
               (blur)="markTouched()"
-              [disabled]="inputDisabled()"
+              [disabled]="view.disabled"
             />
             <button
               matSuffix
               type="button"
               class="date-input__toggle"
-              [class.date-input__toggle--open]="isPickerOpen('start-time')"
-              [attr.aria-pressed]="isPickerOpen('start-time')"
-              [disabled]="inputDisabled()"
+              [class.date-input__toggle--open]="openPickers['start-time'] === true"
+              [attr.aria-pressed]="openPickers['start-time'] === true"
+              [disabled]="view.disabled"
               (mousedown)="$event.preventDefault()"
-              (click)="toggleTimePicker(startTimePicker, 'start-time', $event)"
+              (click)="togglePicker(startTimePicker, 'start-time', $event)"
               [attr.aria-label]="'date.input.toggle.start.time.aria' | i18n"
             >
-              <mat-icon>{{ pickerIcon('start-time', 'schedule') }}</mat-icon>
+              <mat-icon>{{ openPickers['start-time'] ? 'close' : 'schedule' }}</mat-icon>
             </button>
             <mat-timepicker
               #startTimePicker
@@ -163,7 +163,7 @@
     </label>
 
     <label class="date-input__field">
-      <span class="date-input__label">{{ endLabel | i18n }}@if (endRequired) { <strong>*</strong> }</span>
+      <span class="date-input__label">{{ view.endLabel | i18n }}@if (view.endRequired) { <strong>*</strong> }</span>
       <div class="date-input__row">
         <mat-form-field appearance="outline" class="date-input__material date-input__material--date" subscriptSizing="dynamic">
           <input
@@ -172,23 +172,23 @@
             [ngModel]="endDateValue"
             (ngModelChange)="onEndDateChange($event)"
             (blur)="markTouched()"
-            [min]="resolvedEndMin()"
-            [max]="resolvedEndMax()"
-            [disabled]="inputDisabled()"
-            [placeholder]="endPlaceholder"
+            [min]="view.endMin"
+            [max]="view.endMax"
+            [disabled]="view.disabled"
+            [placeholder]="view.endPlaceholder"
           />
           <button
             matSuffix
             type="button"
             class="date-input__toggle"
-            [class.date-input__toggle--open]="isPickerOpen('end-date')"
-            [attr.aria-pressed]="isPickerOpen('end-date')"
-            [disabled]="inputDisabled()"
+            [class.date-input__toggle--open]="openPickers['end-date'] === true"
+            [attr.aria-pressed]="openPickers['end-date'] === true"
+            [disabled]="view.disabled"
             (mousedown)="$event.preventDefault()"
-            (click)="toggleDatePicker(endPicker, 'end-date', $event)"
+            (click)="togglePicker(endPicker, 'end-date', $event)"
             [attr.aria-label]="'date.input.toggle.end.date.aria' | i18n"
           >
-            <mat-icon>{{ pickerIcon('end-date', 'calendar_month') }}</mat-icon>
+            <mat-icon>{{ openPickers['end-date'] ? 'close' : 'calendar_month' }}</mat-icon>
           </button>
           <mat-datepicker
             #endPicker
@@ -196,29 +196,29 @@
             (closed)="setPickerOpen('end-date', false)"
           ></mat-datepicker>
         </mat-form-field>
-        @if (hasTime()) {
+        @if (view.withTime) {
           <mat-form-field appearance="outline" class="date-input__material date-input__material--time" subscriptSizing="dynamic">
             <input
               matInput
               [matTimepicker]="endTimePicker"
-              [matTimepickerOpenOnClick]="timeOpenOnClick()"
+              [matTimepickerOpenOnClick]="view.timeOpenOnClick"
               [ngModel]="endTimeValue"
               (ngModelChange)="onEndTimeChange($event)"
               (blur)="markTouched()"
-              [disabled]="inputDisabled()"
+              [disabled]="view.disabled"
             />
             <button
               matSuffix
               type="button"
               class="date-input__toggle"
-              [class.date-input__toggle--open]="isPickerOpen('end-time')"
-              [attr.aria-pressed]="isPickerOpen('end-time')"
-              [disabled]="inputDisabled()"
+              [class.date-input__toggle--open]="openPickers['end-time'] === true"
+              [attr.aria-pressed]="openPickers['end-time'] === true"
+              [disabled]="view.disabled"
               (mousedown)="$event.preventDefault()"
-              (click)="toggleTimePicker(endTimePicker, 'end-time', $event)"
+              (click)="togglePicker(endTimePicker, 'end-time', $event)"
               [attr.aria-label]="'date.input.toggle.end.time.aria' | i18n"
             >
-              <mat-icon>{{ pickerIcon('end-time', 'schedule') }}</mat-icon>
+              <mat-icon>{{ openPickers['end-time'] ? 'close' : 'schedule' }}</mat-icon>
             </button>
             <mat-timepicker
               #endTimePicker
@@ -231,10 +231,10 @@
     </label>
   </div>
 } @else {
-  <div class="date-input date-input--single" [class.date-input--with-time]="hasTime()" [class.date-input--with-meta]="hasMeta()">
+  <div class="date-input date-input--single" [class.date-input--with-time]="view.withTime" [class.date-input--with-meta]="view.meta !== null">
     <label class="date-input__field">
-      @if (label) {
-        <span class="date-input__label">{{ label }}@if (required) { <strong>*</strong> }</span>
+      @if (view.label) {
+        <span class="date-input__label">{{ view.label }}@if (view.required) { <strong>*</strong> }</span>
       }
       <div class="date-input__row">
         <mat-form-field appearance="outline" class="date-input__material date-input__material--date" subscriptSizing="dynamic">
@@ -247,23 +247,23 @@
             [ngModelOptions]="{ updateOn: model?.updateOn ?? 'change' }"
             (ngModelChange)="onSingleDateChange($event)"
             (blur)="markTouched()"
-            [min]="resolvedSingleMin()"
-            [max]="resolvedSingleMax()"
-            [disabled]="inputDisabled()"
-            [placeholder]="placeholder"
+            [min]="view.singleMin"
+            [max]="view.singleMax"
+            [disabled]="view.disabled"
+            [placeholder]="view.placeholder"
           />
           <button
             matSuffix
             type="button"
             class="date-input__toggle"
-            [class.date-input__toggle--open]="isPickerOpen('single-date')"
-            [attr.aria-pressed]="isPickerOpen('single-date')"
-            [disabled]="inputDisabled()"
+            [class.date-input__toggle--open]="openPickers['single-date'] === true"
+            [attr.aria-pressed]="openPickers['single-date'] === true"
+            [disabled]="view.disabled"
             (mousedown)="$event.preventDefault()"
-            (click)="toggleDatePicker(singlePicker, 'single-date', $event)"
+            (click)="togglePicker(singlePicker, 'single-date', $event)"
             [attr.aria-label]="'date.input.toggle.date.aria' | i18n"
           >
-            <mat-icon>{{ pickerIcon('single-date', 'calendar_month') }}</mat-icon>
+            <mat-icon>{{ openPickers['single-date'] ? 'close' : 'calendar_month' }}</mat-icon>
           </button>
           <mat-datepicker
             #singlePicker
@@ -271,29 +271,29 @@
             (closed)="setPickerOpen('single-date', false)"
           ></mat-datepicker>
         </mat-form-field>
-        @if (hasTime()) {
+        @if (view.withTime) {
           <mat-form-field appearance="outline" class="date-input__material date-input__material--time" subscriptSizing="dynamic">
             <input
               matInput
               [matTimepicker]="singleTimePicker"
-              [matTimepickerOpenOnClick]="timeOpenOnClick()"
+              [matTimepickerOpenOnClick]="view.timeOpenOnClick"
               [ngModel]="singleTimeValue"
               (ngModelChange)="onSingleTimeChange($event)"
               (blur)="markTouched()"
-              [disabled]="inputDisabled()"
+              [disabled]="view.disabled"
             />
             <button
               matSuffix
               type="button"
               class="date-input__toggle"
-              [class.date-input__toggle--open]="isPickerOpen('single-time')"
-              [attr.aria-pressed]="isPickerOpen('single-time')"
-              [disabled]="inputDisabled()"
+              [class.date-input__toggle--open]="openPickers['single-time'] === true"
+              [attr.aria-pressed]="openPickers['single-time'] === true"
+              [disabled]="view.disabled"
               (mousedown)="$event.preventDefault()"
-              (click)="toggleTimePicker(singleTimePicker, 'single-time', $event)"
+              (click)="togglePicker(singleTimePicker, 'single-time', $event)"
               [attr.aria-label]="'date.input.toggle.time.aria' | i18n"
             >
-              <mat-icon>{{ pickerIcon('single-time', 'schedule') }}</mat-icon>
+              <mat-icon>{{ openPickers['single-time'] ? 'close' : 'schedule' }}</mat-icon>
             </button>
             <mat-timepicker
               #singleTimePicker
@@ -304,16 +304,16 @@
         }
       </div>
     </label>
-    @if (hasMeta()) {
+    @if (view.meta; as meta) {
       <div class="date-input__meta">
-        @if (metaLabel()) {
-          <span class="date-input__meta-label">{{ metaLabel() }}</span>
+        @if (meta.label) {
+          <span class="date-input__meta-label">{{ meta.label }}</span>
         }
-        <span class="date-input__meta-badge" [ngClass]="'date-input__meta-badge--' + metaPalette()">
-          @if (metaIcon()) {
-            <span class="date-input__meta-icon">{{ metaIcon() }}</span>
+        <span class="date-input__meta-badge" [ngClass]="'date-input__meta-badge--' + meta.palette">
+          @if (meta.icon) {
+            <span class="date-input__meta-icon">{{ meta.icon }}</span>
           }
-          <span>{{ metaValue() }}</span>
+          <span>{{ meta.value }}</span>
         </span>
       </div>
     }

@@ -1,37 +1,37 @@
 <article
-  [ngClass]="rootClassList()"
-  [style.--image-card-hue]="card?.accentHue ?? null"
-  [class.ui-image-card--category]="card?.accentHue != null"
-  [style.--description-lines]="card?.descriptionLines ?? null"
-  [class.ui-image-card--clamped]="!!card?.descriptionLines"
-  [style.aspect-ratio]="resolvedAspectRatio()"
-  [appLazyBgImage]="resolvedLayout() === 'overlay' ? (resolvedImageUrl() || null) : null"
+  [ngClass]="classes"
+  [style.--image-card-hue]="data.accentHue ?? null"
+  [class.ui-image-card--category]="data.accentHue != null"
+  [style.--description-lines]="data.descriptionLines ?? null"
+  [class.ui-image-card--clamped]="!!data.descriptionLines"
+  [style.aspect-ratio]="data.aspectRatio"
+  [appLazyBgImage]="data.layout === 'overlay' ? (imageUrl || null) : null"
   >
-  @if (resolvedLayout() === 'stacked') {
-    <div class="ui-image-card__media" [appLazyBgImage]="resolvedImageUrl() || null">
-      @if (resolvedImageUrl()) {
+  @if (data.layout !== 'overlay') {
+    <div class="ui-image-card__media" [appLazyBgImage]="imageUrl || null">
+      @if (imageUrl) {
         <span class="ui-image-card__image-loader" aria-hidden="true">
           <app-indicator kind="spinner-ring"></app-indicator>
         </span>
       }
-      @if (!resolvedImageUrl()) {
-        <span class="ui-image-card__placeholder">{{ resolvedPlaceholderLabel() }}</span>
+      @if (!imageUrl) {
+        <span class="ui-image-card__placeholder">{{ data.placeholderLabel }}</span>
       }
-      @if (resolvedLabel()) {
-        <span class="ui-image-card__label">{{ resolvedLabel() }}</span>
+      @if (data.label) {
+        <span class="ui-image-card__label">{{ data.label }}</span>
       }
     </div>
     <div class="ui-image-card__body">
-      <p class="ui-image-card__title">{{ resolvedTitle() }}</p>
-      @if (resolvedSubtitle()) {
-        <p class="ui-image-card__subtitle">{{ resolvedSubtitle() }}</p>
+      <p class="ui-image-card__title">{{ data.title }}</p>
+      @if (data.subtitle) {
+        <p class="ui-image-card__subtitle">{{ data.subtitle }}</p>
       }
-      @if (resolvedDetail()) {
-        <p class="ui-image-card__detail">{{ resolvedDetail() }}</p>
+      @if (data.detail) {
+        <p class="ui-image-card__detail">{{ data.detail }}</p>
       }
     </div>
   } @else {
-    @if (resolvedImageUrl()) {
+    @if (imageUrl) {
       <span class="ui-image-card__image-loader ui-image-card__image-loader--overlay" aria-hidden="true">
         <app-indicator kind="spinner-ring"></app-indicator>
       </span>
@@ -39,23 +39,23 @@
 
     <span
       class="ui-image-card__overlay-placeholder"
-      [class.ui-image-card__overlay-placeholder--has-image]="!!resolvedImageUrl()"
+      [class.ui-image-card__overlay-placeholder--has-image]="!!imageUrl"
       aria-hidden="true"
       >
-      <mat-icon>{{ resolvedPlaceholderIcon() }}</mat-icon>
-      @if (resolvedPlaceholderLabel()) {
-        <span>{{ resolvedPlaceholderLabel() }}</span>
+      <mat-icon>{{ data.placeholderIcon }}</mat-icon>
+      @if (data.placeholderLabel) {
+        <span>{{ data.placeholderLabel }}</span>
       }
     </span>
 
-    @if (resolvedLabel()) {
-      <span class="ui-image-card__label ui-image-card__label--overlay">{{ resolvedLabel() }}</span>
+    @if (data.label) {
+      <span class="ui-image-card__label ui-image-card__label--overlay">{{ data.label }}</span>
     }
 
-    @if (resolvedStatusChip(); as chip) {
+    @if (data.statusChip; as chip) {
       <span
         data-guide-field="card-status"
-        [ngClass]="statusChipClassList(chip)"
+        [ngClass]="chipClasses"
         [attr.aria-label]="(chip.ariaLabel || null) | i18n"
         [attr.title]="(chip.title || null) | i18n"
         >
@@ -68,10 +68,10 @@
       </span>
     }
 
-    @if (resolvedBadge(); as badge) {
+    @if (data.badge; as badge) {
       <span
         data-guide-field="card-state-detail"
-        [ngClass]="badgeClassList(badge)"
+        [ngClass]="badgeClasses"
         [attr.aria-label]="(badge.ariaLabel || null) | i18n"
         [attr.title]="(badge.ariaLabel || null) | i18n"
         >
@@ -79,48 +79,46 @@
       </span>
     }
 
-    @for (position of mediaActionPositions; track position) {
-      @if (hasPositionControls(position)) {
-        <div
-          class="ui-image-card__actions"
-          [ngClass]="'ui-image-card__actions--' + position"
-          >
-          @for (action of mediaActionsFor(position); track action.id) {
-            <button
-              type="button"
-              [attr.data-guide-field]="action.guideFieldId ?? null"
-              [ngClass]="mediaActionClassList(action)"
-              [disabled]="action.disabled"
-              [attr.aria-label]="action.ariaLabel || null"
-              [attr.title]="action.title || action.ariaLabel || null"
-              (click)="onMediaAction(action, $event)"
-              >
-              <mat-icon>{{ mediaActionIcon(action) }}</mat-icon>
-            </button>
-          }
-          @if (hasMenuAt(position)) {
-            <app-menu-trigger
-              guideField="card-actions"
-              class="ui-image-card__menu-trigger"
-              [menuId]="sharedMenuId()"
-              kind="select"
-              [title]="sharedMenuTitle()"
-              [trigger]="resolvedSharedMenuTrigger()"
-              [items]="resolvedSharedMenuItems()"
-              [context]="sharedMenuContext"
-            ></app-menu-trigger>
-          }
-        </div>
-      }
+    @for (group of controls; track group.position) {
+      <div
+        class="ui-image-card__actions"
+        [ngClass]="'ui-image-card__actions--' + group.position"
+        >
+        @for (item of group.actions; track item.action.id) {
+          @let action = item.action;
+          <button
+            type="button"
+            [attr.data-guide-field]="action.guideFieldId ?? null"
+            [ngClass]="item.classes"
+            [disabled]="action.disabled"
+            [attr.aria-label]="action.ariaLabel || null"
+            [attr.title]="action.title || action.ariaLabel || null"
+            (click)="onMediaAction(action, $event)"
+            >
+            <mat-icon>{{ item.icon }}</mat-icon>
+          </button>
+        }
+        @if (group.menu; as menu) {
+          <app-menu-trigger
+            guideField="card-actions"
+            class="ui-image-card__menu-trigger"
+            [menuId]="menu.id ?? ('image-card-actions-' + data.id)"
+            [title]="menu.title ?? data.title"
+            [trigger]="menu.trigger"
+            [items]="menu.items"
+            [context]="menu.context"
+          ></app-menu-trigger>
+        }
+      </div>
     }
 
     <div class="ui-image-card__overlay-meta">
-      <h4 class="ui-image-card__title">{{ resolvedTitle() }}</h4>
-      @if (resolvedSubtitle()) {
-        <p class="ui-image-card__subtitle">{{ resolvedSubtitle() }}</p>
+      <h4 class="ui-image-card__title">{{ data.title }}</h4>
+      @if (data.subtitle) {
+        <p class="ui-image-card__subtitle">{{ data.subtitle }}</p>
       }
-      @if (resolvedDetail()) {
-        <p class="ui-image-card__detail">{{ resolvedDetail() }}</p>
+      @if (data.detail) {
+        <p class="ui-image-card__detail">{{ data.detail }}</p>
       }
     </div>
   }

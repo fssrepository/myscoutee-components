@@ -1,7 +1,8 @@
-<label class="location-input" [class.location-input--readonly]="readOnly" [class.location-input--disabled]="actionDisabled()">
+@let view = locationView();
+<label class="location-input" [class.location-input--readonly]="readOnly" [class.location-input--disabled]="disabled || controlDisabled">
   <span class="location-input__label">
-    <span>{{ label() }}</span>
-    @if (required()) {
+    <span>{{ view.label }}</span>
+    @if (view.required) {
       <span class="location-input__required">*</span>
     }
   </span>
@@ -12,13 +13,13 @@
       (ngModelChange)="updateValue($event)"
       (blur)="markTouched()"
       [readonly]="readOnly"
-      [disabled]="inputDisabled()"
-      [placeholder]="placeholder()"
+      [disabled]="readOnly || disabled || controlDisabled"
+      [placeholder]="view.placeholder"
       />
     <app-menu
       class="location-input__map-menu"
       kind="inline"
-      [items]="mapMenuItems()"
+      [items]="view.items"
       (itemSelect)="markTouched()"
     ></app-menu>
   </span>

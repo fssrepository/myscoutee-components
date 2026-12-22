@@ -1,9 +1,9 @@
 import { CommonModule } from '@angular/common';
-import { ChangeDetectionStrategy, Component, forwardRef, inject, Input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ChangeDetectorRef, forwardRef, inject, Input, OnChanges, signal } from '@angular/core';
 import { ControlValueAccessor, FormsModule, NG_VALUE_ACCESSOR } from '@angular/forms';
 
 import { UiLinkUtils } from '../../../../foundation/utils/link-utils';
-import { UI_TRANSLATIONS } from '@fssrepository/myscoutee-components/foundation';
+import { I18nPipe, UI_TRANSLATIONS } from '@fssrepository/myscoutee-components/foundation';
 import {
   AppMenuComponent,
   type AppMenuItem,
@@ -41,7 +41,7 @@ interface LinkInputActionContext {
 @Component({
   selector: 'app-link-input',
   standalone: true,
-  imports: [CommonModule, FormsModule, AppMenuComponent],
+  imports: [CommonModule, FormsModule, AppMenuComponent, I18nPipe],
   templateUrl: './link-input.component.html',
   styleUrl: './link-input.component.scss',
   providers: [
@@ -53,7 +53,7 @@ interface LinkInputActionContext {
   ],
   changeDetection: ChangeDetectionStrategy.OnPush
 })
-export class LinkInputComponent implements ControlValueAccessor {
+export class LinkInputComponent implements ControlValueAccessor, OnChanges {
   @Input() config: LinkInputConfig = {};
   @Input() readOnly = false;
   @Input() textReadOnly = false;
@@ -67,8 +67,17 @@ export class LinkInputComponent implements ControlValueAccessor {
   private onValueChange: (value: string) => void = () => undefined;
   private onTouched: () => void = () => undefined;
 
+  private readonly cdr = inject(ChangeDetectorRef);
+  protected view = this.buildView();
+
+  ngOnChanges(): void {
+    this.view = this.buildView();
+  }
+
   writeValue(value: unknown): void {
     this.value = this.toText(value).trim();
+    this.view = this.buildView();
+    this.cdr.markForCheck();
   }
 
   registerOnChange(fn: (value: string) => void): void {
@@ -80,43 +89,32 @@ export class LinkInputComponent implements ControlValueAccessor {
   }
 
   setDisabledState(isDisabled: boolean): void {
+    if (this.controlDisabled === isDisabled) return;
     this.controlDisabled = isDisabled;
+    this.view = this.buildView();
+    this.cdr.markForCheck();
   }
 
-  protected label(): string {
-    return this.toText(this.config.label).trim() || this.i18n.translate('source.link');
-  }
-
-  protected placeholder(): string {
-    return this.toText(this.config.placeholder).trim() || 'https://...';
-  }
-
-  protected required(): boolean {
-    return this.config.required === true;
-  }
-
-  protected maxLength(): number | null {
-    const value = Math.trunc(Number(this.config.maxLength));
-    return Number.isFinite(value) && value > 0 ? value : null;
-  }
-
-  protected inputDisabled(): boolean {
-    return this.disabled || this.controlDisabled;
-  }
-
-  protected inputReadOnly(): boolean {
-    return this.readOnly || this.textReadOnly;
+  private buildView() {
+    const maxLength = Math.trunc(Number(this.config.maxLength));
+    const disabled = this.disabled || this.controlDisabled;
+    return {
+      label: this.toText(this.config.label).trim(),
+      placeholder: this.toText(this.config.placeholder).trim() || 'https://...',
+      maxLength: Number.isFinite(maxLength) && maxLength > 0 ? maxLength : null,
+      readOnly: this.readOnly || this.textReadOnly,
+      disabled, items: this.actionItems(disabled)
+    };
   }
 
   protected normalizedUrl(): string {
     return UiLinkUtils.normalizeHttpUrl(this.value);
   }
 
-  protected actionItems(): readonly AppMenuItem<string, LinkInputActionContext>[] {
-    const disabled = this.inputDisabled();
+  private actionItems(disabled: boolean): readonly AppMenuItem<string, LinkInputActionContext>[] {
     const normalizedUrl = this.normalizedUrl();
     const items: AppMenuItem<string, LinkInputActionContext>[] = [];
-    const availableUrlItems = this.availableUrlItems();
+    const availableUrlItems = this.availableUrlItems(normalizedUrl);
     if (availableUrlItems.length > 0) {
       items.push({
         id: 'link-input-select',
@@ -165,14 +163,14 @@ export class LinkInputComponent implements ControlValueAccessor {
   }
 
   protected onInput(value: unknown): void {
-    if (this.inputDisabled() || this.inputReadOnly()) {
+    if (this.view.disabled || this.view.readOnly) {
       return;
     }
     this.setValue(this.toText(value), false);
   }
 
   protected onPaste(event: ClipboardEvent): void {
-    if (this.inputDisabled() || this.inputReadOnly()) {
+    if (this.view.disabled || this.view.readOnly) {
       return;
     }
     const text = event.clipboardData?.getData('text') ?? '';
@@ -184,7 +182,7 @@ export class LinkInputComponent implements ControlValueAccessor {
   }
 
   protected onBlur(): void {
-    if (!this.inputDisabled() && !this.inputReadOnly()) {
+    if (!this.view.disabled && !this.view.readOnly) {
       const trimmed = this.value.trim();
       const normalized = UiLinkUtils.normalizeHttpUrl(trimmed);
       this.setValue(normalized || trimmed, false);
@@ -213,7 +211,7 @@ export class LinkInputComponent implements ControlValueAccessor {
   }
 
   private async pasteFromClipboard(): Promise<void> {
-    if (this.inputDisabled() || this.readOnly) {
+    if (this.view.disabled || this.readOnly) {
       return;
     }
     this.clipboardError.set('');
@@ -235,8 +233,7 @@ export class LinkInputComponent implements ControlValueAccessor {
     UiLinkUtils.openExternalUrl(normalizedUrl);
   }
 
-  private availableUrlItems(): readonly AppMenuItem<string, LinkInputActionContext>[] {
-    const currentUrl = this.normalizedUrl();
+  private availableUrlItems(currentUrl: string): readonly AppMenuItem<string, LinkInputActionContext>[] {
     const seen = new Set<string>();
     return (this.config.availableUrls ?? [])
       .map(option => this.availableUrl(option))
@@ -276,13 +273,15 @@ export class LinkInputComponent implements ControlValueAccessor {
   }
 
   private setValue(value: string, normalize: boolean): void {
-    if (this.inputDisabled() || this.readOnly) {
+    if (this.view.disabled || this.readOnly) {
       return;
     }
     const source = this.toText(value);
     const raw = normalize ? source.trim() : source;
     const nextValue = normalize && raw ? UiLinkUtils.normalizeHttpUrl(raw) : raw;
     this.value = nextValue;
+    this.view = this.buildView();
+    this.cdr.markForCheck();
     this.onValueChange(nextValue);
   }
 

@@ -1,4 +1,13 @@
-import { ChangeDetectionStrategy, Component, ViewEncapsulation } from '@angular/core';
+import { ChangeDetectionStrategy, Component, Pipe, PipeTransform, ViewEncapsulation } from '@angular/core';
+
+import type { AppMenuPalette } from './menu.types';
+
+@Pipe({ name: 'menuPalette', standalone: true })
+export class MenuPalettePipe implements PipeTransform {
+  transform(palette: AppMenuPalette | null | undefined): string {
+    return `app-menu__palette--${palette ?? 'default'}`;
+  }
+}
 
 // Angular installs this stylesheet once, including when both menu renderers exist.
 @Component({

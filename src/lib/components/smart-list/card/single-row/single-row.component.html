@@ -1,9 +1,9 @@
 <article
   class="motion-static"
-  [ngClass]="rootClassList()"
-  [style.--ui-single-row-accent-hue]="rowAccentHue()"
-  [attr.role]="isClickable() ? 'button' : null"
-  [attr.tabindex]="isClickable() ? 0 : null"
+  [ngClass]="classes"
+  [style.--ui-single-row-accent-hue]="hue"
+  [attr.role]="isClickable ? 'button' : null"
+  [attr.tabindex]="isClickable ? 0 : null"
   [attr.aria-label]="ariaLabel"
   [attr.aria-busy]="row?.progressRing === true ? 'true' : null"
   [attr.data-group-label]="row?.groupLabel"
@@ -20,11 +20,11 @@
     ></app-indicator>
   }
 
-  @if (hasTopRightContent()) {
+  @if (hasTopRightContent) {
     <span class="ui-single-row__top-right">
-      @for (badge of topRightBadges(); track trackByBadge($index, badge)) {
+      @for (badge of badgeGroups['top-right']; track badge.key) {
         <span
-          data-guide-field="row-status" [ngClass]="badgeClassList(badge)"
+          data-guide-field="row-status" [ngClass]="badge.classes"
           [attr.aria-label]="badge.ariaLabel"
           [attr.title]="badge.title || badge.ariaLabel || null"
           >
@@ -34,16 +34,16 @@
           <span>{{ badge.label | i18n }}</span>
         </span>
       }
-      @if (rowCounterValue() > 0) {
-        <span class="card-badge ui-single-row__corner-counter">{{ rowCounterValue() | counterBadge }}</span>
+      @if (rowCounterValue > 0) {
+        <span class="card-badge ui-single-row__corner-counter">{{ rowCounterValue | counterBadge }}</span>
       }
     </span>
   }
 
-  @if (hasLeadingVisual()) {
-    <span [ngClass]="avatarClassList()" [attr.aria-label]="row?.avatarAriaLabel">
-      @if (avatarImageUrl()) {
-        <img [src]="avatarImageUrl()" alt="" />
+  @if (hasLeadingVisual) {
+    <span [ngClass]="avatarClasses" [attr.aria-label]="row?.avatarAriaLabel">
+      @if (avatarUrl) {
+        <img [src]="avatarUrl" alt="" />
       } @else if (row?.icon) {
         <mat-icon>{{ row?.icon }}</mat-icon>
       } @else {
@@ -55,11 +55,11 @@
   <span class="ui-single-row__main">
     <span class="ui-single-row__headline">
       <span class="ui-single-row__title">{{ row?.title }}</span>
-      @if (inlineBadges().length > 0) {
+      @if (badgeGroups.inline.length > 0) {
         <span class="ui-single-row__inline-badges">
-          @for (badge of inlineBadges(); track trackByBadge($index, badge)) {
+          @for (badge of badgeGroups.inline; track badge.key) {
             <span
-              data-guide-field="row-status" [ngClass]="badgeClassList(badge)"
+              data-guide-field="row-status" [ngClass]="badge.classes"
               [attr.aria-label]="badge.ariaLabel"
               [attr.title]="badge.title || badge.ariaLabel || null"
               >
@@ -87,13 +87,13 @@
     }
   </span>
 
-  @if (hasSideContent()) {
+  @if (badgeGroups.side.length || hasMenuActions) {
     <span class="ui-single-row__side">
-      @if (sideBadges().length > 0) {
+      @if (badgeGroups.side.length > 0) {
         <span class="ui-single-row__side-badges">
-          @for (badge of sideBadges(); track trackByBadge($index, badge)) {
+          @for (badge of badgeGroups.side; track badge.key) {
             <span
-              data-guide-field="row-status" [ngClass]="badgeClassList(badge)"
+              data-guide-field="row-status" [ngClass]="badge.classes"
               [attr.aria-label]="badge.ariaLabel"
               [attr.title]="badge.title || badge.ariaLabel || null"
               >
@@ -105,36 +105,21 @@
           }
         </span>
       }
-      @if (hasMenuActions()) {
-        @if (useSharedMenu) {
-          <button
-            type="button"
-            class="ui-single-row__menu-trigger"
-            data-guide-field="card-actions" aria-haspopup="menu"
-            [attr.aria-expanded]="menuOpen" [attr.data-guide-items]="row?.menuActions?.join('\n') ?? ''"
-            [class.is-open]="menuOpen"
-            [disabled]="row?.progressRing === true"
-            [attr.aria-label]="menuOpen ? ('close.menu' | i18n) : ('menu.open.aria' | i18n)"
-            (pointerdown)="onSharedMenuTriggerPointerDown($event)"
-            (click)="onSharedMenuTriggerClick($event)"
-            >
-            <mat-icon>{{ menuOpen ? 'close' : 'more_vert' }}</mat-icon>
-            @if (menuBadgeValue() > 0) {
-              <span class="card-badge ui-single-row__menu-badge">{{ menuBadgeValue() | counterBadge }}</span>
-            }
-          </button>
-        } @else {
-          <app-menu
-            data-guide-control="card-actions" class="ui-single-row__menu"
-            kind="select"
-            [title]="rowMenuTitle()"
-            [trigger]="rowMenuTrigger()"
-            [items]="rowMenuItems()"
-            [panelAlign]="'auto'"
-            [mobileBreakpointPx]="900"
-            (itemSelect)="onMenuActionSelected($event)"
-          ></app-menu>
-        }
+      @if (hasMenuActions) {
+        <button
+          type="button"
+          class="ui-single-row__menu-trigger"
+          #menu="appCardMenuTrigger" data-guide-field="card-actions"
+          [attr.data-guide-items]="guideItems"
+          [disabled]="row?.progressRing === true"
+          [attr.aria-label]="menu.isOpen ? ('close.menu' | i18n) : ('menu.open.aria' | i18n)"
+          (appCardMenuTrigger)="requestMenu($event)"
+          >
+          <mat-icon>{{ menu.isOpen ? 'close' : 'more_vert' }}</mat-icon>
+          @if (menuBadgeValue > 0) {
+            <span class="card-badge ui-single-row__menu-badge">{{ menuBadgeValue | counterBadge }}</span>
+          }
+        </button>
       }
     </span>
   }

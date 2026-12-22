@@ -1,3 +1,4 @@
+@use '../../../../../../styles/viewport' as ui;
 @use '../../../../../../styles/_rate-card.shared';
 
 .activities-rates-fullscreen .activities-rate-profile-stack.activities-rate-profile-stack-pair-fullscreen {
@@ -12,10 +13,8 @@
   overflow: hidden;
 }
 
-@media (min-width: 761px) {
-  .activities-rates-fullscreen-card {
-    width: calc(100% - var(--smart-list-pagination-arrow-size, 2.2rem)) !important;
-  }
+.activities-rates-fullscreen-card {
+  width: calc(100% - var(--smart-list-pagination-arrow-size, 2.2rem)) !important;
 }
 
 .activities-rates-fullscreen .activities-rate-pair-fullscreen-grid {
@@ -63,7 +62,11 @@
   pointer-events: none;
 }
 
-@media (max-width: 760px) {
+@include ui.mobile {
+  .activities-rates-fullscreen-card {
+    width: 100% !important;
+  }
+
   .activities-rates-fullscreen .activities-rate-pair-fullscreen-grid {
     --activities-pair-gap: 0 !important;
     --activities-pair-pad: 0.3rem !important;

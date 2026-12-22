@@ -1,7 +1,7 @@
 <article
   class="experience-item-card asset-item-card"
-  [ngClass]="rootClassList()"
-  [style.--ui-info-card-accent-hue]="cardAccentHue()"
+  [ngClass]="classes"
+  [style.--ui-info-card-accent-hue]="accentHue"
   [attr.data-group-label]="card?.groupLabel"
   [attr.data-info-card-id]="card?.id"
   [attr.data-motion]="(card?.imageUrls?.length ?? 0) > 1 ? 'none' : null"
@@ -11,10 +11,10 @@
   >
   <div
     class="ui-info-card__media"
-    [class.ui-info-card__media--placeholder]="!card?.imageUrl && !isTitleMedia()"
-    [class.ui-info-card__media--title]="isTitleMedia()"
-    [class.ui-info-card__media--tone-neutral]="mediaTone() === 'neutral'"
-    [appLazyBgImage]="cardImageUrl()"
+    [class.ui-info-card__media--placeholder]="!card?.imageUrl && !titleMedia"
+    [class.ui-info-card__media--title]="titleMedia"
+    [class.ui-info-card__media--tone-neutral]="card?.mediaTone === 'neutral'"
+    [appLazyBgImage]="imageUrl"
     [style.background-size]="card?.mediaFit"
     >
       @if ((card?.imageUrls?.length ?? 0) > 1) {
@@ -22,33 +22,33 @@
           @for (url of card?.imageUrls; track $index) { <span [class.is-current]="$index === imageIndex"></span> }
         </div>
       }
-      @if (isTitleMedia()) {
+      @if (titleMedia) {
         <span class="ui-info-card__media-title-content">
-          @if (mediaIcon()) {
-            <mat-icon>{{ mediaIcon() }}</mat-icon>
+          @if (mediaIcon) {
+            <mat-icon>{{ mediaIcon }}</mat-icon>
           }
-          <strong>{{ mediaTitle() }}</strong>
-          @if (mediaSubtitle()) {
-            <small>{{ mediaSubtitle() }}</small>
+          <strong>{{ mediaTitle }}</strong>
+          @if (mediaSubtitle) {
+            <small>{{ mediaSubtitle }}</small>
           }
         </span>
       }
-      @if (card?.imageUrl && !isTitleMedia()) {
+      @if (card?.imageUrl && !titleMedia) {
         <span class="ui-info-card__image-loader" aria-hidden="true">
           <app-indicator kind="spinner-ring" size="sm"></app-indicator>
         </span>
       }
-      @if (!card?.imageUrl && !isTitleMedia()) {
+      @if (!card?.imageUrl && !titleMedia) {
         <mat-icon class="ui-info-card__placeholder-icon">image_not_supported</mat-icon>
       }
-      @if (card?.mediaStart; as mediaStart) {
-        @if (isOverlayInteractive(mediaStart)) {
+      @if (start; as mediaStart) {
+        @if (mediaStart.interactive) {
           <button
             type="button"
             class="ui-info-card__overlay-action ui-info-card__overlay-action--start"
-            [ngClass]="overlayClassList(mediaStart)"
+            [ngClass]="mediaStart.classes"
             data-guide-field="card-badge-start"
-            [attr.aria-label]="(mediaStart.ariaLabel || overlayLabel(mediaStart)) | i18n"
+            [attr.aria-label]="(mediaStart.ariaLabel || mediaStart.label) | i18n"
             [disabled]="mediaStart.disabled"
             (click)="onMediaStartActivated($event)"
             >
@@ -57,23 +57,23 @@
         } @else {
           <span
             class="ui-info-card__overlay-action ui-info-card__overlay-action--start"
-            [ngClass]="overlayClassList(mediaStart)"
+            [ngClass]="mediaStart.classes"
             [attr.aria-hidden]="true"
             >
             <ng-container *ngTemplateOutlet="overlayContent; context: { $implicit: mediaStart }"></ng-container>
           </span>
         }
       }
-      @if (card?.mediaEnd; as mediaEnd) {
-        @if (isOverlayInteractive(mediaEnd)) {
+      @if (end; as mediaEnd) {
+        @if (mediaEnd.interactive) {
           <button
             type="button"
             class="ui-info-card__overlay-action ui-info-card__overlay-action--end asset-occupancy-badge"
-            [ngClass]="overlayClassList(mediaEnd)"
+            [ngClass]="mediaEnd.classes"
             [attr.data-guide-field]="mediaEnd.guideFieldId ?? 'card-badge-end'"
-            [class.asset-occupancy-badge-full]="overlayTone(mediaEnd) === 'full'"
-            [class.ui-info-card__overlay-action--ring-active]="overlayProgressRing(mediaEnd)"
-            [attr.aria-label]="(mediaEnd.ariaLabel || overlayLabel(mediaEnd)) | i18n"
+            [class.asset-occupancy-badge-full]="mediaEnd.tone === 'full'"
+            [class.ui-info-card__overlay-action--ring-active]="mediaEnd.progressRing"
+            [attr.aria-label]="(mediaEnd.ariaLabel || mediaEnd.label) | i18n"
             [disabled]="mediaEnd.disabled"
             (click)="onMediaEndActivated($event)"
             >
@@ -81,7 +81,7 @@
             @if ((mediaEnd.pendingCount ?? 0) > 0) {
               <span data-guide-field="card-pending-count" class="ui-info-card__pending-badge card-badge asset-request-badge">{{ mediaEnd.pendingCount | counterBadge }}</span>
             }
-            @if (overlayProgressRing(mediaEnd)) {
+            @if (mediaEnd.progressRing) {
               <span class="ui-info-card__overlay-action-ring" aria-hidden="true">
                 <app-indicator kind="action-ring" shape="button" state="loading" [durationMs]="1500"></app-indicator>
               </span>
@@ -90,8 +90,8 @@
         } @else {
           <span
             data-guide-field="card-static-state" class="ui-info-card__overlay-action ui-info-card__overlay-action--end asset-occupancy-badge asset-occupancy-badge-static"
-            [ngClass]="overlayClassList(mediaEnd)"
-            [class.asset-occupancy-badge-full]="overlayTone(mediaEnd) === 'full'"
+            [ngClass]="mediaEnd.classes"
+            [class.asset-occupancy-badge-full]="mediaEnd.tone === 'full'"
             [attr.aria-hidden]="true"
             >
             <ng-container *ngTemplateOutlet="overlayContent; context: { $implicit: mediaEnd }"></ng-container>
@@ -102,36 +102,13 @@
         }
       }
       @for (position of ['start', 'end']; track position) {
-      @if (position === 'start' ? card?.mediaBottomStart : card?.mediaBottomEnd; as mediaBottom) {
+      @if (bottom[$index]; as mediaBottom) {
         <span
           class="ui-info-card__overlay-action asset-occupancy-badge asset-occupancy-badge-static"
           [class.ui-info-card__overlay-action--bottom-start]="position === 'start'"
           [class.ui-info-card__overlay-action--bottom-end]="position === 'end'"
-          [class.ui-info-card__overlay-action--avatar]="overlayVariant(mediaBottom) === 'avatar'"
-          [class.ui-info-card__overlay-action--badge]="overlayVariant(mediaBottom) === 'badge'"
-          [class.ui-info-card__overlay-action--toggle]="overlayVariant(mediaBottom) === 'toggle'"
-          [class.ui-info-card__overlay-action--shape-circle]="overlayShape(mediaBottom) === 'circle'"
-          [class.ui-info-card__overlay-action--layout-avatar-metric]="overlayLayout(mediaBottom) === 'avatar-metric'"
-          [class.ui-info-card__overlay-action--layout-badge-with-leading-accessory]="overlayLayout(mediaBottom) === 'badge-with-leading-accessory'"
+          [ngClass]="mediaBottom.classes"
           [attr.data-guide-field]="position === 'start' ? 'card-state-start' : 'card-state-end'"
-          [class.ui-info-card__overlay-action--tone-stage-scheduled]="overlayTone(mediaBottom) === 'stage-scheduled'"
-          [class.ui-info-card__overlay-action--tone-stage-active]="overlayTone(mediaBottom) === 'stage-active'"
-          [class.ui-info-card__overlay-action--tone-stage-finalized]="overlayTone(mediaBottom) === 'stage-finalized'"
-          [class.ui-info-card__overlay-action--tone-stage-suspended]="overlayTone(mediaBottom) === 'stage-suspended'"
-          [class.ui-info-card__overlay-action--tone-deleted]="overlayTone(mediaBottom) === 'deleted'"
-          [class.ui-info-card__overlay-action--tone-public]="overlayTone(mediaBottom) === 'public'"
-          [class.ui-info-card__overlay-action--tone-stage-review]="overlayTone(mediaBottom) === 'stage-review'"
-          [class.ui-info-card__overlay-action--tone-neutral]="overlayTone(mediaBottom) === 'neutral'"
-          [class.ui-info-card__overlay-action--tone-orange]="overlayTone(mediaBottom) === 'orange'"
-          [class.ui-info-card__overlay-action--tone-teal]="overlayTone(mediaBottom) === 'teal'"
-          [class.ui-info-card__overlay-action--tone-purple]="overlayTone(mediaBottom) === 'purple'"
-            [class.ui-info-card__overlay-action--tone-green]="overlayTone(mediaBottom) === 'green'"
-            [class.ui-info-card__overlay-action--tone-amber]="overlayTone(mediaBottom) === 'amber'"
-            [class.ui-info-card__overlay-action--tone-slate]="overlayTone(mediaBottom) === 'slate'"
-            [class.ui-info-card__overlay-action--tone-violet]="overlayTone(mediaBottom) === 'violet'"
-          [class.ui-info-card__overlay-action--tone-danger]="overlayTone(mediaBottom) === 'danger'"
-          [class.ui-info-card__overlay-action--tone-stage]="overlayTone(mediaBottom) === 'stage'"
-          [class.ui-info-card__overlay-action--tone-blocked]="overlayTone(mediaBottom) === 'blocked'"
           [attr.aria-hidden]="mediaBottom.ariaLabel ? null : true"
           [attr.aria-label]="mediaBottom.ariaLabel ? (mediaBottom.ariaLabel | i18n) : null"
           >
@@ -153,7 +130,7 @@
 
   <div
     class="ui-info-card__head"
-    [class.ui-info-card__head--with-actions]="hasMenuActions()"
+    [class.ui-info-card__head--with-actions]="menuVisible"
     [class.ui-info-card__head--without-leading]="!card?.leadingIcon"
     >
     @if (card?.leadingIcon; as leadingIcon) {
@@ -176,7 +153,7 @@
         [attr.aria-level]="headingLevel"
         [attr.data-i18n-ignore]="card?.i18nIgnoreContent ? '' : null"
         >{{ card?.title }}</h4>
-      @for (row of visibleMetaRows(); track row) {
+      @for (row of metaRows; track row) {
         <p
           class="ui-info-card__meta-row"
           [attr.data-i18n-ignore]="card?.i18nIgnoreContent ? '' : null"
@@ -184,75 +161,23 @@
       }
     </div>
 
-    @if (hasMenuActions()) {
+    @if (menuVisible) {
       <div class="ui-info-card__actions" [class.ui-info-card__actions--bottom]="card?.menuPosition === 'bottom-right'">
-        @if (hasMenuActions()) {
-        @if (useSharedMenuTrigger) {
-          <app-menu-trigger
-            kind="select"
-            [menuId]="sharedMenuId()"
-            [title]="sharedMenuTitle()"
-            [trigger]="sharedMenuTrigger()"
-            [items]="sharedMenuItems()"
-            [context]="sharedMenuContext"
-            [guideField]="sharedMenuGuideField"
-          ></app-menu-trigger>
-        } @else {
-          <button
-            type="button"
-            class="ui-info-card__menu-trigger experience-action-btn experience-action-menu-trigger motion-static"
-            data-guide-field="card-actions"
-            [attr.data-guide-items]="card?.menuActions?.join('\n') ?? ''"
-            [class.is-open]="menuTriggerOpen"
-            [attr.aria-label]="'open.card.actions' | i18n"
-            [attr.aria-expanded]="menuTriggerOpen"
-            aria-haspopup="menu"
-            (pointerdown)="onMenuTriggerPointerDown($event)"
-            (click)="toggleMenu($event)"
-            >
-            <mat-icon>{{ menuTriggerOpen ? 'close' : 'more_vert' }}</mat-icon>
-          </button>
-          @if ((card?.menuBadgeCount ?? 0) > 0) {
-            <span data-guide-field="card-pending-count" class="ui-info-card__menu-counter ui-info-card__pending-badge card-badge asset-request-badge">
-              {{ $safeNavigationMigration(card?.menuBadgeCount) | counterBadge }}
-            </span>
-          }
-        }
-        }
-        @if (menuOpen && !useSharedMenu && !useSharedMenuTrigger) {
-          <div
-            class="ui-info-card__menu item-action-menu"
-            [class.is-open]="menuOpen"
-            [class.ui-info-card__menu--mobile]="isMobileView"
-            [class.ui-info-card__menu--desktop]="!isMobileView"
-            [class.item-action-menu-mobile]="isMobileView"
-            [class.item-action-menu-desktop]="!isMobileView"
-            [class.ui-info-card__menu--open-up]="menuOpenUp"
-            [class.is-open-up]="menuOpenUp"
-            (click)="$event.stopPropagation()"
-            >
-            @if (resolvedMenuTitle(); as menuTitle) {
-              <div class="ui-info-card__menu-title item-action-menu-title">{{ menuTitle }}</div>
-            }
-            @for (action of card?.menuActions; track trackByActionId($index, action)) {
-              @if (availableActions[action]; as menuAction) {
-                <button
-                  type="button"
-                  class="ui-info-card__menu-action item-action-menu-btn"
-                  [attr.data-guide-item]="action"
-                  [ngClass]="'ui-info-card__menu-action--' + (menuAction.tone ?? 'default')"
-                  [class.item-action-menu-btn-publish]="menuAction.tone === 'accent'"
-                  [class.item-action-menu-btn-review]="menuAction.tone === 'review'"
-                  [class.item-action-menu-btn-warning]="menuAction.tone === 'warning'"
-                  [class.item-action-menu-btn-destructive]="menuAction.tone === 'destructive'"
-                  (click)="onMenuActionSelected(action, menuAction, $event)"
-                  >
-                  <mat-icon>{{ menuAction.icon }}</mat-icon>
-                  <span>{{ menuAction.label | i18n: menuAction.fallback }}</span>
-                </button>
-              }
-            }
-          </div>
+        <button
+          #menu="appCardMenuTrigger"
+          type="button"
+          class="ui-info-card__menu-trigger experience-action-btn experience-action-menu-trigger"
+          [attr.data-guide-field]="sharedMenuGuideField"
+          [attr.data-guide-items]="guideItems"
+          [attr.aria-label]="(menu.isOpen ? 'close.menu' : 'open.card.actions') | i18n"
+          (appCardMenuTrigger)="requestMenu($event)"
+        >
+          <mat-icon>{{ menu.isOpen ? 'close' : 'more_vert' }}</mat-icon>
+        </button>
+        @if ((card?.menuBadgeCount ?? 0) > 0) {
+          <span data-guide-field="card-pending-count" class="ui-info-card__menu-counter ui-info-card__pending-badge card-badge asset-request-badge">
+            {{ card?.menuBadgeCount | counterBadge }}
+          </span>
         }
       </div>
     }
@@ -262,8 +187,8 @@
     <p
       class="ui-info-card__description"
       [attr.data-i18n-ignore]="card?.i18nIgnoreContent ? '' : null"
-      [style.--ui-info-card-description-lines]="descriptionLines()"
-      [style.--ui-info-card-description-max-height]="descriptionMaxHeight()"
+      [style.--ui-info-card-description-lines]="lines"
+      [style.--ui-info-card-description-max-height]="lines * 1.4 + 'em'"
       >
       {{ card?.description }}
     </p>
@@ -272,28 +197,28 @@
   @for (row of card?.detailRows ?? []; track row) {
     <p
       class="ui-info-card__detail-row"
-      [class.ui-info-card__detail-row--mono]="detailStyle() === 'mono'"
+      [class.ui-info-card__detail-row--mono]="card?.detailStyle === 'mono'"
       [attr.data-i18n-ignore]="card?.i18nIgnoreContent ? '' : null"
       >
       {{ row }}
     </p>
   }
 
-  @if (hasFooterChips()) {
+  @if (chips.length) {
     <div
       class="ui-info-card__footer-chips"
-      [class.ui-info-card__footer-chips--actions]="hasFooterActions()"
+      [class.ui-info-card__footer-chips--actions]="footerActions"
       >
-      @for (chip of card?.footerChips ?? []; track trackByFooterChip($index, chip)) {
-        @if (isFooterChipInteractive(chip)) {
+      @for (chip of chips; track chip.key) {
+        @if (chip.interactive) {
           <button
             type="button"
             class="ui-info-card__footer-chip"
-            [ngClass]="footerChipClassList(chip)"
+            [ngClass]="chip.classes"
             [attr.aria-label]="(chip.ariaLabel || chip.label) | i18n"
             (click)="onFooterChipActivated(chip, $event)"
             >
-            @if (footerChipIcon(chip); as icon) {
+            @if (chip.icon; as icon) {
               <mat-icon>{{ icon }}</mat-icon>
             }
             <span>{{ chip.label | i18n }}</span>
@@ -302,7 +227,7 @@
           <span
             data-guide-field="card-status"
             class="ui-info-card__footer-chip"
-            [ngClass]="footerChipClassList(chip)"
+            [ngClass]="chip.classes"
             >
             {{ chip.label | i18n }}
           </span>
@@ -313,12 +238,12 @@
 </article>
 
 <ng-template #overlayContent let-action let-interactive="interactive">
-  @switch (overlayLayout(action)) {
+  @switch (action.layout) {
     @case ('avatar-metric') {
-      @if (overlayLeadingAccessory(action); as accessory) {
+      @if (action.leadingAccessory; as accessory) {
         <span
           class="ui-info-card__overlay-leading-accessory"
-          [ngClass]="overlayAccessoryClassList(accessory, 'avatar-metric')"
+          [ngClass]="action.accessoryClasses"
           >
           @if (accessory.icon) {
             <mat-icon>{{ accessory.icon }}</mat-icon>
@@ -328,12 +253,12 @@
           }
         </span>
       }
-      @if (overlayDetailLabel(action) || overlayDetailIcon(action)) {
+      @if (action.detailLabel || action.detailIcon) {
         <span class="ui-info-card__overlay-detail">
-          @if (overlayDetailLabel(action)) {
-            <span>{{ overlayDetailLabel(action) }}</span>
+          @if (action.detailLabel) {
+            <span>{{ action.detailLabel }}</span>
           }
-          @if (overlayDetailIcon(action); as detailIcon) {
+          @if (action.detailIcon; as detailIcon) {
             <mat-icon>{{ detailIcon }}</mat-icon>
           }
         </span>
@@ -341,10 +266,10 @@
     }
     @case ('badge-with-leading-accessory') {
       <span class="ui-info-card__overlay-badge-body">
-        @if (overlayLeadingAccessory(action); as accessory) {
+        @if (action.leadingAccessory; as accessory) {
           <span
             class="ui-info-card__overlay-leading-accessory"
-          [ngClass]="overlayAccessoryClassList(accessory, 'badge')"
+          [ngClass]="action.accessoryClasses"
             >
             @if (accessory.icon) {
               <mat-icon>{{ accessory.icon }}</mat-icon>
@@ -354,25 +279,25 @@
             }
           </span>
         }
-        @if (overlayLabel(action)) {
-          <span>{{ overlayLabel(action) | i18n }}</span>
+        @if (action.label) {
+          <span>{{ action.label | i18n }}</span>
         }
       </span>
     }
     @default {
-      @if (overlayImageUrl(action); as overlayActionImageUrl) {
+      @if (action.imageUrl; as overlayActionImageUrl) {
         <span class="ui-info-card__overlay-avatar-image" [appLazyBgImage]="overlayActionImageUrl" aria-hidden="true"></span>
       } @else {
-        @if (overlayIcon(action); as overlayActionIcon) {
+        @if (action.icon; as overlayActionIcon) {
           <mat-icon>{{ overlayActionIcon }}</mat-icon>
         }
-        @if (overlayLabel(action)) {
-          <span>{{ overlayLabel(action) | i18n }}</span>
+        @if (action.label) {
+          <span>{{ action.label | i18n }}</span>
         }
       }
     }
   }
-  @if (interactive && overlayVariant(action) !== 'toggle') {
+  @if (interactive && action.variant !== 'toggle') {
     <mat-icon class="ui-info-card__overlay-chevron" aria-hidden="true">chevron_right</mat-icon>
   }
 </ng-template>

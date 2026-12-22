@@ -1,3 +1,5 @@
+@use '../../../../styles/viewport' as ui;
+
 :host {
   display: block;
   grid-column: 1 / -1;
@@ -599,18 +601,14 @@
   -webkit-text-fill-color: rgba(58, 76, 103, 0.7);
 }
 
-@media (max-width: 760px) {
+@include ui.mobile {
   .date-input--range {
     grid-template-columns: 1fr;
   }
 
   .date-input--single.date-input--with-meta {
     grid-template-columns: minmax(0, 1fr) max-content;
-    column-gap: 0.5rem;
-  }
-
-  .date-input--with-time .date-input__row {
-    grid-template-columns: minmax(0, 1fr) minmax(108px, 122px);
+    column-gap: 0.42rem;
   }
 
   :host ::ng-deep .date-input--range-compact .date-input__material--range .mat-date-range-input-container {
@@ -625,12 +623,6 @@
 
   :host ::ng-deep .date-input--range-compact .date-input__material .mat-mdc-form-field-icon-suffix {
     padding-right: 0.06rem;
-  }
-}
-
-@media (max-width: 520px) {
-  .date-input--single.date-input--with-meta {
-    column-gap: 0.42rem;
   }
 
   .date-input__meta-badge {

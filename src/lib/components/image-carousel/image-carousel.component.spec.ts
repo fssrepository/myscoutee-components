@@ -24,6 +24,49 @@ describe('ImageCarouselComponent media variants', () => {
 
   afterEach(() => {
     TestBed.resetTestingModule();
+    vi.unstubAllGlobals();
+  });
+
+  it('switches between one and four slots per page at the mobile boundary', () => {
+    vi.stubGlobal('innerWidth', 820);
+    const fixture = TestBed.createComponent(ImageCarouselComponent);
+    fixture.componentRef.setInput('slotCount', 8);
+    fixture.detectChanges();
+    const pages = () => fixture.nativeElement.querySelectorAll('.image-carousel__page').length;
+    expect(pages()).toBe(2);
+    for (const width of [760, 390, 761]) {
+      vi.stubGlobal('innerWidth', width);
+      window.dispatchEvent(new Event('resize'));
+      fixture.detectChanges();
+      expect(pages()).toBe(width <= 760 ? 8 : 2);
+    }
+    fixture.componentRef.setInput('presentation', 'slideshow');
+    fixture.componentInstance.writeValue(['first.webp', 'second.webp']);
+    fixture.detectChanges();
+    expect(pages()).toBe(2);
+  });
+
+  it('switches between a compact logo, compact pages and the editor on the same control', () => {
+    const fixture = TestBed.createComponent(ImageCarouselComponent);
+    const host = fixture.nativeElement;
+    fixture.componentRef.setInput('presentation', 'compact');
+    fixture.componentRef.setInput('slotCount', 1);
+    fixture.detectChanges();
+    expect(host.classList.contains('image-carousel-host--compact')).toBe(true);
+    expect(host.classList.contains('image-carousel-host--single-slot')).toBe(true);
+    expect(host.querySelectorAll('input[type="file"]')).toHaveLength(1);
+    expect(host.querySelector('.image-carousel__expand')).toBeNull();
+
+    fixture.componentRef.setInput('slotCount', 8);
+    fixture.detectChanges();
+    expect(host.classList.contains('image-carousel-host--single-slot')).toBe(false);
+    expect(host.querySelectorAll('input[type="file"]')).toHaveLength(8);
+    expect(host.querySelector('.image-carousel__arrow--next')).not.toBeNull();
+
+    fixture.componentRef.setInput('presentation', 'editor');
+    fixture.detectChanges();
+    expect(host.classList.contains('image-carousel-host--compact')).toBe(false);
+    expect(host.querySelector('.image-carousel__preview')).not.toBeNull();
   });
 
   it('names each upload input through the same translated action as its visible button', () => {
@@ -59,7 +102,7 @@ describe('ImageCarouselComponent media variants', () => {
   it('read-only slideshow renders existing images, permits navigation and offers no upload/remove', () => {
     const fixture = TestBed.createComponent(ImageCarouselComponent);
     fixture.componentRef.setInput('readOnly', true);
-    fixture.componentRef.setInput('slideshow', true);
+    fixture.componentRef.setInput('presentation', 'slideshow');
     fixture.componentInstance.writeValue(['a.jpg', 'b.jpg']);
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelectorAll('.image-carousel__slot').length).toBe(2);
@@ -70,23 +113,59 @@ describe('ImageCarouselComponent media variants', () => {
     next.click(); fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('.image-carousel__arrow--prev')).not.toBeNull();
   });
-  it('single cover has expansion without arrows even when five gallery images exist elsewhere', () => {
+  it('shows a single cover with the gallery count and keeps expansion available while disabled', () => {
     const fixture = TestBed.createComponent(ImageCarouselComponent);
-    fixture.componentRef.setInput('slotCount', 1);
-    fixture.componentRef.setInput('expandable', true);
+    fixture.componentRef.setInput('slotCount', 5);
+    fixture.componentRef.setInput('presentation', 'cover');
     fixture.componentRef.setInput('disabled', true);
-    fixture.componentInstance.writeValue(['cover.jpg']);
-    const expand = vi.fn(); fixture.componentInstance.expand.subscribe(expand);
+    const expand = vi.fn();
+    fixture.componentInstance.expand.subscribe(expand);
+    for (const count of [0, 3, 5]) {
+      fixture.componentInstance.writeValue(Array.from({ length: count }, (_, i) => i + '.jpg'));
+      fixture.detectChanges();
+      const host = fixture.nativeElement;
+      expect(host.querySelectorAll('.image-carousel__slot')).toHaveLength(1);
+      expect(host.querySelector('.image-carousel__arrow, .image-carousel__slot-index, .image-carousel__slot-action--remove')).toBeNull();
+      const button = host.querySelector('.image-carousel__expand');
+      expect(button.querySelector('span').textContent.trim()).toBe(count + ' / 5');
+      button.click();
+    }
+    expect(expand).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(['cover', 'uploadOwnerId', 'uploadEntityId'])('resolves a cover upload against its original identity (%s)', async scenario => {
+    const fixture = TestBed.createComponent(ImageCarouselComponent);
+    fixture.componentRef.setInput('presentation', 'cover');
+    fixture.componentRef.setInput('uploadOwnerId', 'owner');
+    fixture.componentRef.setInput('uploadEntityId', 'post');
+    const changed = vi.fn();
+    const removed = vi.fn();
+    fixture.componentInstance.registerOnChange(changed);
+    fixture.componentInstance.imageRemoved.subscribe(removed);
+    fixture.componentInstance.writeValue(['a.jpg', 'b.jpg', 'c.jpg']);
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('.image-carousel__arrow')).toBeNull();
-    fixture.nativeElement.querySelector('.image-carousel__expand').click();
-    expect(expand).toHaveBeenCalledOnce();
+    const upload = vi.mocked(TestBed.inject(UI_IMAGE_UPLOAD).uploadImage);
+    upload.mockResolvedValueOnce({ uploaded: true, imageUrl: 'new.jpg' });
+    const input = fixture.nativeElement.querySelector('input[type="file"]');
+    const file = new File(['abc'], 'new.jpg', { type: 'image/jpeg' });
+    Object.defineProperty(input, 'files', { value: [file] });
+    input.dispatchEvent(new Event('change'));
+    if (scenario !== 'cover') fixture.componentRef.setInput(scenario, 'changed');
+    await fixture.whenStable();
+    expect(upload).toHaveBeenCalledWith('owner', 'post', file);
+    if (scenario === 'cover') {
+      expect(changed).toHaveBeenCalledExactlyOnceWith(['new.jpg', 'b.jpg', 'c.jpg']);
+      expect(removed).toHaveBeenCalledExactlyOnceWith('a.jpg');
+    } else {
+      expect(changed).not.toHaveBeenCalled();
+      expect(removed).not.toHaveBeenCalled();
+    }
   });
 
   it('read-only editor selects every stored image and exposes details without mutation controls', () => {
     const fixture = TestBed.createComponent(ImageCarouselComponent);
     fixture.componentRef.setInput('readOnly', true);
-    fixture.componentRef.setInput('previewMode', true);
+    fixture.componentRef.setInput('presentation', 'editor');
     fixture.componentRef.setInput('imageDetails', {
       'a.jpg': { location: 'Park', caption: 'First photo' },
       'b.jpg': { location: 'Hall', caption: 'Second photo' }
@@ -135,7 +214,7 @@ describe('ImageCarouselComponent media variants', () => {
     expect(fixture.nativeElement.querySelector('.image-carousel__slot-action--copy')).toBeNull();
     expect(fixture.nativeElement.querySelector('.image-carousel__slot-action--details')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('.image-carousel__caption')).toBeNull();
-    fixture.componentRef.setInput('readOnly', true); fixture.componentRef.setInput('slideshow', true); fixture.detectChanges();
+    fixture.componentRef.setInput('readOnly', true); fixture.componentRef.setInput('presentation', 'slideshow'); fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('.image-carousel__caption').textContent).toBe('Short caption');
     expect(fixture.nativeElement.querySelector('.image-carousel__location').href).toContain('Budapest');
     expect(fixture.nativeElement.querySelector('.image-carousel__slot-action--details')).toBeNull();

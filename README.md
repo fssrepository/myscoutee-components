@@ -45,7 +45,7 @@ Importing Angular components alone does not load these optional font styles.
 
 | `mode` | Input and behavior |
 | --- | --- |
-| `confirmation` (default) | Ready text and actions from `DialogStore`, or `DialogLocalConfig` with `useStore="false"`. |
+| `confirmation` (default) | Omit `dialog` on the single global `DialogStore` host. Bind a `DialogLocalConfig` for local confirmation and pass `null` while closed. |
 | `tour` | `TourDialogConfig`: ready steps, sections and labels, surface/field resolution options, and navigation callbacks. Follows moving targets and popup transitions. |
 | `explanation` | `ExplanationDialogConfig`: ready popup text and sections with HTML, icons and layout metadata, plus a close action. |
 

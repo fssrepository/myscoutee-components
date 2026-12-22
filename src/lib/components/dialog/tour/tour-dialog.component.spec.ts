@@ -28,7 +28,7 @@ describe('Guide first visible frame', () => {
     vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
     vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
     options = {};
-    model = { open: true, loading: false, loadError: false, noGuide: false, visible: false,
+    model = { open: true, loading: false, loadError: false, noGuide: false,
       contextKey: 'test', stepIndex: 0, content: null,
       fields: [{ id: 'target', group: 'card', label: 'Target', description: 'Description', order: 0 }],
       labels: { heading: 'Guide', close: 'Close', back: 'Back', next: 'Next', done: 'Done',
@@ -88,6 +88,24 @@ describe('Guide first visible frame', () => {
     const before = overlay.querySelector<HTMLElement>('section')!.style.top;
     position();
     expect(overlay.querySelector<HTMLElement>('section')!.style.top).toBe(before);
+  });
+
+  it('handles Escape only once the card has been placed, without a visibility input', () => {
+    const press = () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    mountMeasuredCard();
+    press();
+    expect(guide.closePopup).not.toHaveBeenCalled();
+    position();
+    position();
+    expect(guide.setTourVisible).toHaveBeenLastCalledWith(true);
+    press();
+    expect(guide.closePopup).toHaveBeenCalledOnce();
+    setModel({ open: false });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.explanation-guide-overlay')).toBeNull();
+    expect(guide.setTourVisible).toHaveBeenLastCalledWith(false);
+    press();
+    expect(guide.closePopup).toHaveBeenCalledOnce();
   });
 
   it('shows only the shade during target animation, then reveals the stable focus and card together', () => {
@@ -256,7 +274,9 @@ describe('Guide first visible frame', () => {
 
   it('continues on a newly opened popup but closes after an ordinary surface action', () => {
     vi.useFakeTimers();
-    setModel({ visible: true });
+    mountMeasuredCard();
+    position();
+    position();
     const popup = document.createElement('section');
     popup.className = 'ui-popup';
     popup.getBoundingClientRect = () => new DOMRect(10, 10, 300, 400);

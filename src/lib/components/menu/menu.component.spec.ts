@@ -33,6 +33,24 @@ describe('AppMenuComponent delayed drag', () => {
     TestBed.resetTestingModule();
   });
 
+  it('initializes a directly configured menu and refreshes the palette and guide IDs on later bindings', () => {
+    const fixture = TestBed.createComponent(AppMenuComponent);
+    const menu = fixture.componentInstance;
+    menu.kind = 'select';
+    menu.trigger = { label: 'First', palette: 'violet' };
+    menu.items = [{ id: 'one', label: 'One' }];
+    fixture.detectChanges();
+    const button: HTMLElement = fixture.nativeElement.querySelector('.app-menu__trigger');
+    expect(button.classList.contains('app-menu__palette--violet')).toBe(true);
+    expect(button.getAttribute('data-guide-items')).toBe('one');
+    fixture.componentRef.setInput('trigger', { label: 'Second', palette: 'blue' });
+    fixture.componentRef.setInput('items', [{ id: 'two', label: 'Two' }]);
+    fixture.detectChanges();
+    expect(button.classList.contains('app-menu__palette--violet')).toBe(false);
+    expect(button.classList.contains('app-menu__palette--blue')).toBe(true);
+    expect(button.getAttribute('data-guide-items')).toBe('two');
+  });
+
   it.each(['button', 'link', 'removable'])('keeps %s menu content and selection in the common item template', mode => {
     const fixture = TestBed.createComponent(AppMenuComponent);
     fixture.componentRef.setInput('kind', 'select');
@@ -53,6 +71,99 @@ describe('AppMenuComponent delayed drag', () => {
     item.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     expect(select).toHaveBeenCalledOnce();
     fixture.destroy();
+  });
+
+  it('keeps tab counts, roles and matching label spans current while filtering an open menu', () => {
+    const fixture = TestBed.createComponent(AppMenuComponent);
+    let selected = false;
+    const items = [
+      { id: 'a', label: 'Banana', kind: 'checkbox', checked: () => selected },
+      { id: 'b', label: 'Pear', kind: 'radio', checked: true },
+      { id: 'c', label: 'Plum' }
+    ];
+    fixture.componentRef.setInput('kind', 'select');
+    fixture.componentRef.setInput('filterable', true);
+    fixture.componentRef.setInput('model', { layout: 'tabs', groups: [
+      { id: 'fruit', label: 'Fruit', items },
+      { id: 'other', label: 'Other', items: [{ id: 'd', label: 'Beans' }] }
+    ] });
+    fixture.componentInstance.open = true;
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    const count = () => host.querySelector('.app-menu__counter--tabs-tab')?.textContent?.trim();
+    const checkbox = host.querySelector('[data-guide-item="a"]')!;
+    expect(checkbox.getAttribute('role')).toBe('menuitemcheckbox');
+    expect(checkbox.getAttribute('aria-checked')).toBe('false');
+    expect(host.querySelector('[data-guide-item="b"]')?.getAttribute('role')).toBe('menuitemradio');
+    expect(host.querySelector('[data-guide-item="c"]')?.hasAttribute('aria-checked')).toBe(false);
+    expect(count()).toBe('1');
+    const filter = host.querySelector<HTMLInputElement>('.app-menu__tabs-filter-input')!;
+    const search = (value: string) => {
+      filter.value = value;
+      filter.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+    };
+    selected = true;
+    search('AN');
+    expect(count()).toBe('2');
+    expect(checkbox.getAttribute('aria-checked')).toBe('true');
+    expect(Array.from(checkbox.querySelectorAll('strong'), node => node.textContent)).toEqual(['an', 'an']);
+    search('pear');
+    expect(host.querySelector('[role="tablist"]')).toBeNull();
+    expect(host.querySelector('strong')?.textContent).toBe('Pear');
+    search('');
+    expect(count()).toBe('2');
+    expect(host.querySelector('strong')).toBeNull();
+  });
+
+  it('checks a live multi-selection limit once for all 150 options and releases them on deselection', () => {
+    const fixture = TestBed.createComponent(AppMenuComponent);
+    const chosen = new Set([0, 1]);
+    const items = Array.from({ length: 150 }, (_, index) => ({
+      id: String(index), kind: 'checkbox', label: String(index), checked: () => chosen.has(index)
+    }));
+    fixture.componentRef.setInput('kind', 'select');
+    fixture.componentRef.setInput('model', { maxSelected: 2 });
+    fixture.componentRef.setInput('items', items);
+    fixture.componentInstance.open = true;
+    const readLimit = vi.spyOn(fixture.componentInstance as unknown as {selectionLimitReached(): boolean}, 'selectionLimitReached');
+    fixture.detectChanges(false);
+    const buttons = fixture.nativeElement.querySelectorAll('.app-menu__item') as NodeListOf<HTMLButtonElement>;
+    expect(buttons.length).toBe(150);
+    expect(readLimit).toHaveBeenCalledOnce();
+    expect(buttons[0].disabled).toBe(false);
+    expect(buttons[149].disabled).toBe(true);
+    chosen.delete(1);
+    fixture.componentRef.setInput('title', 'Choose another');
+    fixture.detectChanges(false);
+    expect(readLimit).toHaveBeenCalledTimes(2);
+    expect(buttons[1].getAttribute('aria-checked')).toBe('false');
+    expect(buttons[149].disabled).toBe(false);
+  });
+
+  it('restarts and clears the trigger and option pulse together when a live counter changes', () => {
+    const fixture = TestBed.createComponent(AppMenuComponent);
+    let count = 1;
+    const counter = () => count;
+    fixture.componentRef.setInput('kind', 'select');
+    fixture.componentRef.setInput('trigger', { label: 'Inbox', counter });
+    fixture.componentRef.setInput('items', [{ id: 'a', label: 'Unread', counter }]);
+    fixture.componentInstance.open = true;
+    const pulses = () => fixture.nativeElement.querySelectorAll('.app-menu__counter--pulse').length;
+    fixture.detectChanges();
+    expect(pulses()).toBe(0);
+    for (const n of [2, 3]) {
+      count = n;
+      fixture.componentRef.setInput('title', String(n));
+      fixture.detectChanges();
+      expect(pulses()).toBe(2);
+      vi.advanceTimersByTime(900);
+    }
+    fixture.detectChanges();
+    expect(pulses()).toBe(2);
+    vi.advanceTimersByTime(800);
+    fixture.detectChanges();
+    expect(pulses()).toBe(0);
   });
 
   it('closes a mobile titled menu through the shared X without changing a selection', () => {
@@ -180,7 +291,7 @@ describe('AppMenuComponent delayed drag', () => {
     const { dragEvents, itemSelections, trigger } = createMenu();
 
     trigger.dispatchEvent(pointerEvent('pointerdown', 120, 120));
-    vi.advanceTimersByTime(99);
+    vi.advanceTimersByTime(349);
     window.dispatchEvent(pointerEvent('pointerup', 120, 120));
     trigger.click();
 
@@ -198,7 +309,7 @@ describe('AppMenuComponent delayed drag', () => {
     } = createMenu();
 
     trigger.dispatchEvent(pointerEvent('pointerdown', 120, 120));
-    vi.advanceTimersByTime(100);
+    vi.advanceTimersByTime(350);
 
     expect(dragEvents.map(event => event.phase)).toEqual(['start']);
     expect(dragEvents[0]).toMatchObject({
@@ -234,7 +345,7 @@ describe('AppMenuComponent delayed drag', () => {
     const { dragEvents, trigger } = createMenu();
 
     trigger.dispatchEvent(pointerEvent('pointerdown', 120, 120));
-    vi.advanceTimersByTime(100);
+    vi.advanceTimersByTime(350);
     window.dispatchEvent(pointerEvent('pointercancel', 120, 120));
 
     expect(dragEvents.map(event => event.phase)).toEqual(['start', 'cancel']);
@@ -245,7 +356,7 @@ describe('AppMenuComponent delayed drag', () => {
 
     trigger.dispatchEvent(pointerEvent('pointerdown', 120, 120));
     window.dispatchEvent(pointerEvent('pointermove', 127, 120));
-    vi.advanceTimersByTime(100);
+    vi.advanceTimersByTime(350);
     window.dispatchEvent(pointerEvent('pointerup', 127, 120));
     trigger.click();
 
@@ -264,7 +375,7 @@ describe('AppMenuComponent delayed drag', () => {
     trigger.dispatchEvent(draggableContextMenu);
     expect(draggableContextMenu.defaultPrevented).toBe(true);
 
-    component.draggable = false;
+    component.dragPosition = null;
     const staticContextMenu = new MouseEvent('contextmenu', {
       bubbles: true,
       cancelable: true
@@ -450,8 +561,7 @@ function createMenu(): {
   const itemSelections: unknown[] = [];
 
   component.kind = 'fab';
-  component.draggable = true;
-  component.dragActivationDelayMs = 100;
+  component.dragPosition = { x: 0, y: 0 };
   component.trigger = {
     id: 'notifications',
     label: 'Notifications',

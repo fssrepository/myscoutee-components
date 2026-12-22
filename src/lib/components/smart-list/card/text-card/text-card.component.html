@@ -1,99 +1,85 @@
 <article
-  [ngClass]="rootClassList()"
-  [style.--ui-text-card-accent-hue]="resolvedAccentHue()"
+  [class]="classes"
+  [style.--ui-text-card-accent-hue]="hue"
 >
-  @if (resolvedBadge()) {
-    @if (badgeClickable) {
+  @if (badge?.label; as badgeLabel) {
+    @if (badge?.interactive) {
       <button
         type="button"
-        [attr.data-guide-field]="badgeGuideField" class="ui-text-card__badge ui-text-card__badge--button"
-        [attr.aria-label]="resolvedBadgeAriaLabel()"
+        [attr.data-guide-field]="badge?.guideField" class="ui-text-card__badge ui-text-card__badge--button"
+        [attr.aria-label]="badge?.ariaLabel || null"
         (click)="emitBadgeClick($event)"
       >
-        @if (resolvedBadgeIcon()) {
-          <mat-icon aria-hidden="true">{{ resolvedBadgeIcon() }}</mat-icon>
+        @if (badge?.icon) {
+          <mat-icon aria-hidden="true">{{ badge?.icon }}</mat-icon>
         }
-        <span>{{ resolvedBadge() }}</span>
+        <span>{{ badgeLabel }}</span>
       </button>
     } @else {
-      <span [attr.data-guide-field]="badgeGuideField" class="ui-text-card__badge" [attr.aria-label]="resolvedBadgeAriaLabel()">
-        @if (resolvedBadgeIcon()) {
-          <mat-icon aria-hidden="true">{{ resolvedBadgeIcon() }}</mat-icon>
+      <span [attr.data-guide-field]="badge?.guideField" class="ui-text-card__badge" [attr.aria-label]="badge?.ariaLabel || null">
+        @if (badge?.icon) {
+          <mat-icon aria-hidden="true">{{ badge?.icon }}</mat-icon>
         }
-        <span>{{ resolvedBadge() }}</span>
+        <span>{{ badgeLabel }}</span>
       </span>
     }
   }
 
-  @if (resolvedStatusBadge()) {
-    <span [attr.data-guide-field]="statusGuideField" class="ui-text-card__status-badge" [attr.aria-label]="resolvedStatusBadgeAriaLabel()">
-      @if (resolvedStatusBadgeIcon()) {
-        <mat-icon aria-hidden="true">{{ resolvedStatusBadgeIcon() }}</mat-icon>
+  @if (statusBadge?.label; as statusBadgeLabel) {
+    <span [attr.data-guide-field]="statusBadge?.guideField" class="ui-text-card__status-badge" [attr.aria-label]="statusBadge?.ariaLabel || null">
+      @if (statusBadge?.icon) {
+        <mat-icon aria-hidden="true">{{ statusBadge?.icon }}</mat-icon>
       }
-      <span>{{ resolvedStatusBadge() }}</span>
+      <span>{{ statusBadgeLabel }}</span>
     </span>
   }
 
   <div class="ui-text-card__main">
-    @if (resolvedIcon()) {
+    @if (icon) {
       <span class="ui-text-card__icon" aria-hidden="true">
-        <mat-icon>{{ resolvedIcon() }}</mat-icon>
+        <mat-icon>{{ icon }}</mat-icon>
       </span>
     }
     <span class="ui-text-card__copy">
-      <strong class="ui-text-card__title">{{ resolvedTitle() }}</strong>
-      @if (resolvedSubtitle()) {
-        <span class="ui-text-card__subtitle">{{ resolvedSubtitle() }}</span>
+      <strong class="ui-text-card__title">{{ title }}</strong>
+      @if (subtitle) {
+        <span class="ui-text-card__subtitle">{{ subtitle }}</span>
       }
-      @if (resolvedMeta()) {
-        <span class="ui-text-card__meta">{{ resolvedMeta() }}</span>
+      @if (meta) {
+        <span class="ui-text-card__meta">{{ meta }}</span>
       }
-      @for (detail of resolvedDetails(); track $index) {
+      @for (detail of details; track $index) {
         <span class="ui-text-card__detail">{{ detail }}</span>
       }
     </span>
   </div>
 
-  @if (hasActions()) {
+  @if (hasActions) {
     <div class="ui-text-card__actions">
-      @if (hasSelectAction()) {
+      @if (selection && !selection.readOnly) {
         <button
           type="button"
-          [ngClass]="selectActionClassList()"
-          [disabled]="selectDisabled"
-          [attr.aria-label]="resolvedSelectAriaLabel()"
+          class="ui-text-card__select-action"
+          [class.ui-text-card__select-action--selected]="selection.selected"
+          [attr.aria-pressed]="selection.selected"
+          [disabled]="selection.disabled === true"
+          [attr.aria-label]="selectionLabel || ('select' | i18n)"
           (click)="toggleSelection($event)"
         >
-          <mat-icon>{{ selectActionIcon() }}</mat-icon>
+          <mat-icon>{{ selection.selected ? 'check' : 'add' }}</mat-icon>
         </button>
       }
 
-      @if (hasMenu()) {
-        @if (useSharedMenuTrigger) {
-          <app-menu-trigger
-            guideField="card-actions"
-            class="ui-text-card__menu"
-            kind="select"
-            [menuId]="resolvedSharedMenuId()"
-            [title]="resolvedMenuTitle()"
-            [trigger]="menuTrigger()"
-            [items]="menuItems"
-            [context]="sharedMenuContext"
-          ></app-menu-trigger>
-        } @else {
-          <app-menu
-            data-guide-control="card-actions"
-            class="ui-text-card__menu"
-            kind="select"
-            layout="list"
-            [title]="resolvedMenuTitle()"
-            [trigger]="menuTrigger()"
-            [items]="menuItems"
-            [panelAlign]="'auto'"
-            [mobileBreakpointPx]="900"
-            (itemSelect)="menuSelect.emit($event)"
-          ></app-menu>
-        }
+      @if (menu) {
+        <app-menu-trigger
+          guideField="card-actions"
+          class="ui-text-card__menu"
+          [menuId]="menu.id ?? ''"
+          [title]="menu.title ?? title"
+          [trigger]="menu.trigger"
+          [items]="menu.items"
+          [context]="menu.context"
+        ></app-menu-trigger>
       }
     </div>
   }

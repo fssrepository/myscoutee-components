@@ -1,15 +1,10 @@
 import type {
   AppMenuCounter,
   AppMenuCounterValue,
-  AppMenuItem,
+  AppMenuDispatchConfig,
   AppMenuItemSelectEvent,
-  AppMenuGroup,
   AppMenuKind,
-  AppMenuModel,
-  AppMenuPanelAlign,
-  AppMenuPanelMode,
-  AppMenuPalette,
-  AppMenuTrigger
+  AppMenuPalette
 } from '../menu/index';
 import type {
   DateInputModel,
@@ -51,18 +46,12 @@ export interface PopupAction extends PopupControlBase {
   compactOnMobile?: boolean;
 }
 
-export interface PopupMenuControl<TContext = unknown> extends PopupControlBase {
+export interface PopupMenuControl<TContext = unknown> extends PopupControlBase,
+  Pick<AppMenuDispatchConfig<string, TContext>,
+    'trigger' | 'items' | 'model' | 'panelAlign' | 'panelMode' | 'closeOnSelect'> {
   kind: 'menu';
   menuKind?: AppMenuKind;
   title?: string | null;
-  trigger?: AppMenuTrigger | null;
-  items?: readonly AppMenuItem<string, TContext>[];
-  groups?: readonly AppMenuGroup<string, TContext>[];
-  model?: AppMenuModel<string, TContext> | null;
-  panelAlign?: AppMenuPanelAlign;
-  panelMode?: AppMenuPanelMode;
-  mobileBreakpointPx?: number;
-  closeOnSelect?: boolean;
 }
 
 export interface PopupDateInputControl<TContext = unknown> extends PopupControlBase {

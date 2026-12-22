@@ -14,8 +14,8 @@ export type DialogViewConfig = DialogLocalConfig | TourDialogConfig | Explanatio
   changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class DialogComponent implements OnChanges {
-  @Input() useStore = true;
-  @Input() dialog: DialogViewConfig | null = null;
+  /** Omit the input for the global store. A local host can pass null while closed. */
+  @Input() dialog?: DialogViewConfig | null;
   @Input() zIndex: number | null = null;
   protected readonly renderer = signal<Type<unknown> | null>(null);
   private rendererMode: string | undefined;
@@ -23,8 +23,16 @@ export class DialogComponent implements OnChanges {
   private readonly destroyRef = inject(DestroyRef);
   private readonly errors = inject(ErrorHandler);
 
+  protected contentInputs: Record<string, unknown> | null = null;
+  protected confirmationConfig?: DialogLocalConfig;
+
   ngOnChanges(): void {
-    const mode = this.dialog?.mode;
+    const config = this.dialog;
+    this.contentInputs = config?.mode === 'tour'
+      ? { model: config.model, options: config.options ?? {}, actions: config.actions }
+      : config?.mode === 'explanation' ? { model: config.model, actions: config.actions } : null;
+    this.confirmationConfig = config && (!config.mode || config.mode === 'confirmation') ? config : undefined;
+    const mode = config?.mode;
     if (mode === this.rendererMode) return;
     this.rendererMode = mode;
     this.renderer.set(null);
@@ -37,21 +45,5 @@ export class DialogComponent implements OnChanges {
     if (loading) void loading.then(component => {
       if (!this.destroyRef.destroyed && serial === this.loadSerial) this.renderer.set(component);
     }).catch(error => this.errors.handleError(error));
-  }
-
-  protected contentConfig(): TourDialogConfig | ExplanationDialogConfig | null {
-    return this.dialog?.mode === 'tour' || this.dialog?.mode === 'explanation' ? this.dialog : null;
-  }
-
-  protected contentInputs(): Record<string, unknown> {
-    const config = this.contentConfig();
-    if (!config) return {};
-    return config.mode === 'tour'
-      ? { model: config.model, options: config.options ?? {}, actions: config.actions }
-      : { model: config.model, actions: config.actions };
-  }
-
-  protected confirmationConfig(): DialogLocalConfig | null {
-    return this.contentConfig() ? null : this.dialog as DialogLocalConfig | null;
   }
 }

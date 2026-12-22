@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
   Input,
   inject
 } from '@angular/core';
@@ -23,14 +24,11 @@ interface DeploymentBrandRenderModel {
   styleUrl: './deployment-brand.component.scss'
 })
 export class DeploymentBrandComponent {
-  private readonly defaultBranding = inject(UI_BRANDING, { optional: true });
-
-  @Input() branding: DeploymentBrandingDto | null = null;
+  private readonly branding = inject(UI_BRANDING);
   @Input() ariaLabel: string | null = null;
 
-  protected renderModel(): DeploymentBrandRenderModel {
-    const branding = this.branding ?? this.defaultBranding?.();
-    if (!branding) throw new Error('DeploymentBrand requires a branding input or UI_BRANDING provider.');
+  protected readonly renderModel = computed<DeploymentBrandRenderModel>(() => {
+    const branding = this.branding();
     const characters = Array.from(branding.productName);
     const index = branding.logoCharacterIndex ?? 0;
     const inlineLogo = Boolean(branding.logoUrl.trim()) && index >= 0;
@@ -44,5 +42,5 @@ export class DeploymentBrandComponent {
         ? characters.slice(index + 1).join('')
         : ''
     };
-  }
+  });
 }

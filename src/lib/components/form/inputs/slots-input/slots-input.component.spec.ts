@@ -8,6 +8,47 @@ describe('SlotsInputComponent standalone schedules', () => {
   });
   afterEach(() => { TestBed.resetTestingModule(); vi.unstubAllGlobals(); });
 
+  it('keeps the summary menu stable until slots, access or schedule change', () => {
+    const fixture = TestBed.createComponent(SlotsInputComponent);
+    const input = fixture.componentInstance;
+    fixture.componentRef.setInput('config', { frequency: 'Weekly', startAtIso: '2027-01-03T10:00:00Z' });
+    fixture.detectChanges();
+    const base = { id: 'a', startAt: '2027-01-03T10:00:00Z' };
+    input.writeValue([base, { id: 'a-override-1', startAt: '2027-01-10T11:00:00Z', overrideDate: '2027-01-10' }]);
+    fixture.detectChanges();
+    const [row] = input['summaryRows'];
+    expect(row.meta).toContain('1 override');
+    expect(row.menu?.trigger).toMatchObject({ palette: 'cyan', counter: 1 });
+    expect(row.menu?.items.find(item => item.id === 'override')?.counter).toMatchObject({ value: 1 });
+    fixture.detectChanges();
+    expect(input['summaryRows'][0]).toBe(row);
+    input.setDisabledState(true);
+    expect(input['summaryRows'][0].menu).toBeNull();
+    input.setDisabledState(false);
+    input.writeValue([base]);
+    expect(input['summaryRows'][0].menu?.trigger).toMatchObject({ counter: null });
+    fixture.componentRef.setInput('config', { frequency: 'Daily', startAtIso: base.startAt });
+    fixture.detectChanges();
+    expect(input['summaryRows'][0].tone).toBe('green');
+  });
+
+  it('keeps explicit read-only access when Angular re-enables the form', () => {
+    const fixture = TestBed.createComponent(SlotsInputComponent);
+    const input = fixture.componentInstance;
+    fixture.componentRef.setInput('config', { frequency: 'Weekly' });
+    fixture.componentRef.setInput('readOnly', true);
+    fixture.detectChanges();
+    input.setDisabledState(true);
+    input.setDisabledState(false);
+    input.openScheduleEditor();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.event-slots-enable-btn')).toBeNull();
+    expect(input['showSchedulePopup']).toBe(false);
+    fixture.componentRef.setInput('readOnly', false);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.event-slots-enable-btn')).not.toBeNull();
+  });
+
   it.each(['Monthly', 'Quarterly', 'Yearly'])('saves a %s task schedule without event slot rows', async frequency => {
     const fixture = TestBed.createComponent(SlotsInputComponent);
     const scheduleChange = vi.fn();

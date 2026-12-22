@@ -4,10 +4,7 @@ import type { AppMenuPalette } from '../../components/menu/index';
 
 export type DialogTone = 'accent' | 'danger' | 'neutral' | 'warning';
 
-export interface DialogConfig {
-  title: string;
-  message?: string | null;
-  warningMessage?: string | null;
+export interface DialogOptions {
   cancelLabel?: string | null;
   confirmLabel?: string;
   busyConfirmLabel?: string;
@@ -17,35 +14,41 @@ export interface DialogConfig {
   allowEscapeClose?: boolean;
   showActions?: boolean;
   showClose?: boolean;
+}
+
+export interface DialogConfig extends DialogOptions {
+  title: string;
+  message?: string | null;
+  warningMessage?: string | null;
   failureMessage?: string | null;
-  ringPerimeter?: number;
   input?: { label: string; maxLength: number; value?: string } | null;
   onConfirm?: ((input: string) => void | Promise<void>) | null;
   onCancel?: (() => void | Promise<void>) | null;
 }
 
-export interface DialogState {
+export interface DialogState extends Required<DialogOptions> {
   closeLabel: string;
   id: number;
   title: string;
   message: string;
   warningMessage: string;
-  cancelLabel: string | null;
-  confirmLabel: string;
-  busyConfirmLabel: string;
-  confirmTone: DialogTone;
-  confirmPalette: AppMenuPalette | null;
-  allowBackdropClose: boolean;
-  allowEscapeClose: boolean;
-  showActions: boolean;
-  showClose: boolean;
   busy: boolean;
   errorMessage: string;
   failureMessage: string;
-  ringPerimeter: number;
   input: { label: string; maxLength: number; value: string } | null;
   onConfirm: ((input: string) => void | Promise<void>) | null;
   onCancel: (() => void | Promise<void>) | null;
+}
+
+export function resolveDialogOptions(config: DialogOptions) {
+  return {
+    confirmTone: config.confirmTone ?? 'accent',
+    confirmPalette: config.confirmPalette ?? null,
+    allowBackdropClose: config.allowBackdropClose !== false,
+    allowEscapeClose: config.allowEscapeClose !== false,
+    showActions: config.showActions !== false,
+    showClose: config.showClose === true
+  };
 }
 
 export const DIALOG_TEXT = new InjectionToken<(value: string) => string>('Dialog text', {
@@ -86,16 +89,10 @@ export class DialogStore {
       cancelLabel: config.cancelLabel === undefined ? 'cancel' : config.cancelLabel,
       confirmLabel: config.confirmLabel?.trim() || 'OK',
       busyConfirmLabel: config.busyConfirmLabel?.trim() || 'working',
-      confirmTone: config.confirmTone ?? 'accent',
-      confirmPalette: config.confirmPalette ?? null,
-      allowBackdropClose: config.allowBackdropClose !== false,
-      allowEscapeClose: config.allowEscapeClose !== false,
-      showActions: config.showActions !== false,
-      showClose: config.showClose === true,
+      ...resolveDialogOptions(config),
       busy: false,
       errorMessage: '',
       failureMessage: config.failureMessage?.trim() || 'Unable to complete this action.',
-      ringPerimeter: Number.isFinite(Number(config.ringPerimeter)) ? Math.max(0, Number(config.ringPerimeter)) : 100,
       input: config.input ? { ...config.input, value: (config.input.value ?? '').slice(0, config.input.maxLength) } : null,
       onConfirm: config.onConfirm ?? null,
       onCancel: config.onCancel ?? null

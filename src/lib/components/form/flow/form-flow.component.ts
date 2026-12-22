@@ -1,3 +1,4 @@
+import { isMobileViewport } from '@fssrepository/myscoutee-components/foundation';
 import { UI_TRANSLATIONS } from '@fssrepository/myscoutee-components/foundation';
 import { FORM_FLOW_CONTROLS, FORM_FLOW_BUILTIN_CONTROLS } from '@fssrepository/myscoutee-components/core';
 import { type FormFlowControlContext } from '@fssrepository/myscoutee-components/core';
@@ -20,22 +21,18 @@ import {
   ViewChild,
   afterEveryRender,
   forwardRef,
-  inject,
-  signal
+  inject
 } from '@angular/core';
 import { ControlValueAccessor, FormsModule, NG_VALUE_ACCESSOR } from '@angular/forms';
 import { MatIconModule } from '@angular/material/icon';
 
-import { AppMenuComponent } from '@fssrepository/myscoutee-components/core';
+import {
+  AppMenuComponent, appMenuItemSelectedByValue, appMenuResolveLiveValue, resolveAppMenu, visitAppMenuItems
+} from '@fssrepository/myscoutee-components/core';
 import type {
   AppMenuItem,
   AppMenuItemSelectEvent,
-  AppMenuKind,
-  AppMenuLayout,
-  AppMenuModel,
-  AppMenuPanelMode,
-  AppMenuTrigger,
-  AppMenuValueKey
+  AppMenuTrigger
 } from '@fssrepository/myscoutee-components/core';
 import { ImageGalleryComponent } from '../../image-gallery/image-gallery.component';
 import { ImageCarouselComponent } from '../../image-carousel/image-carousel.component';
@@ -50,23 +47,18 @@ import { LocationInputComponent, type LocationInputConfig } from '@fssrepository
 import type {
   FormFlowActionEvent,
   FormFlowControlModel,
-  FormFlowDateControlConfig,
   FormFlowImageCarouselControlConfig,
-  FormFlowLinkControlConfig,
-  FormFlowLocationControlConfig,
   FormFlowMenuControlConfig,
   FormFlowModel,
   FormFlowPushEvent,
   FormFlowSaveEvent,
-  FormFlowStepModel,
-  FormFlowTone
+  FormFlowStepModel
 } from '@fssrepository/myscoutee-components/core';
 import {
   formFlowCompletionPercent,
-  formFlowIsControlMissingRequired,
-  formFlowMissingRequiredControls
+  formFlowIsControlMissingRequired
 } from '@fssrepository/myscoutee-components/core';
-import { formFlowNormalizePath } from './form-flow.utils';
+import { formFlowControlValue, formFlowCsvStringArrayValue, formFlowNormalizePath, formFlowReadPath } from './form-flow.utils';
 import { I18nPipe } from '@fssrepository/myscoutee-components/foundation';
 import { LazyBgImageDirective } from '@fssrepository/myscoutee-components/core';
 
@@ -110,7 +102,6 @@ interface FormFlowSelectedMenuItem {
 export class FormFlowComponent implements ControlValueAccessor, OnChanges, OnDestroy {
   private readonly i18n = inject(UI_TRANSLATIONS);
 
-  private static readonly MOBILE_BREAKPOINT_PX = 720;
   private static readonly HORIZONTAL_SWIPE_THRESHOLD_PX = 8;
   private static nextInstanceId = 0;
   protected readonly controlIdPrefix = `form-flow-${++FormFlowComponent.nextInstanceId}`;
@@ -123,8 +114,7 @@ export class FormFlowComponent implements ControlValueAccessor, OnChanges, OnDes
     renderers: {...FORM_FLOW_BUILTIN_CONTROLS, ...this.providedControls.renderers}};
   protected readonly controlInjector = Injector.create({providers: this.customControls.providers ?? [], parent: inject(Injector)});
   private readonly cdr = inject(ChangeDetectorRef);
-  protected readonly preparing = signal(true);
-  protected readonly renderForm = signal(false);
+  private phase: 'loader' | 'controls' | 'ready' = 'loader';
   private cancelPreparation: (() => void) | null = null;
 
   @Input() model: FormFlowModel | null = null;
@@ -136,11 +126,12 @@ export class FormFlowComponent implements ControlValueAccessor, OnChanges, OnDes
   @Output() readonly action = new EventEmitter<FormFlowActionEvent>();
   @Output() readonly percent = new EventEmitter<number>();
 
+  protected fieldSteps: ReturnType<FormFlowComponent['prepareStep']>[] = [];
   protected pageIndex = 0;
-  protected isMobileViewport = this.readViewportWidth() <= FormFlowComponent.MOBILE_BREAKPOINT_PX;
+  protected isMobileViewport = isMobileViewport();
   private pendingPageIndex: number | null = null;
   private viewportSyncVersion = 0;
-  private controlDisabled = false;
+  protected controlDisabled = false;
   private formValue: unknown = {};
   private readonly emptyStringArray: readonly string[] = [];
   private readonly stringArrayValueCache = new WeakMap<readonly unknown[], readonly string[]>();
@@ -161,18 +152,22 @@ export class FormFlowComponent implements ControlValueAccessor, OnChanges, OnDes
     task: ({ state, signal }) => this.runPushTask(state, signal)
   });
 
+  protected view = this.buildView();
+
   constructor() {
     afterEveryRender(() => {
-      if (!this.preparing() || this.loading || !this.model || this.cancelPreparation) return;
+      if (this.phase === 'ready' || this.loading || !this.model || this.cancelPreparation) return;
       this.cancelPreparation = scheduleAfterPaint(() => {
         this.cancelPreparation = null;
-        if (!this.renderForm()) {
+        if (this.phase === 'loader') {
           // Keep the painted loader above the real controls while they render.
-          this.renderForm.set(true);
+          this.phase = 'controls';
         } else {
-          this.preparing.set(false);
+          this.phase = 'ready';
           this.queueViewportSync('auto');
         }
+        this.view = this.buildView();
+        this.cdr.markForCheck();
       });
     });
   }
@@ -183,17 +178,20 @@ export class FormFlowComponent implements ControlValueAccessor, OnChanges, OnDes
       this.cancelPreparation = null;
     }
     if (changes['model']) {
+      this.prepareFields();
       if (this.model?.deferPreparation === false) {
         this.cancelPreparation?.(); this.cancelPreparation = null;
-        this.renderForm.set(true);
-        this.preparing.set(false);
+        this.phase = 'ready';
       }
       this.pageIndex = this.clampPageIndex(this.pageIndex);
       if (this.pendingPageIndex !== null) this.pendingPageIndex = this.clampPageIndex(this.pendingPageIndex);
       this.queueViewportSync('auto');
       this.queuePercentEmit();
       this.pushScheduler.restart();
+    } else if (changes['disabled']) {
+      this.prepareFields();
     }
+    this.view = this.buildView();
   }
 
   ngOnDestroy(): void {
@@ -206,20 +204,23 @@ export class FormFlowComponent implements ControlValueAccessor, OnChanges, OnDes
   @HostListener('window:resize')
   protected onViewportResize(): void {
     const wasMobile = this.isMobileViewport;
-    this.isMobileViewport = this.readViewportWidth() <= FormFlowComponent.MOBILE_BREAKPOINT_PX;
+    this.isMobileViewport = isMobileViewport();
     if (wasMobile !== this.isMobileViewport) {
       this.clearViewportScrollLock();
       this.resetViewportScroll();
     }
     this.queueViewportSync('auto');
+    this.view = this.buildView();
     this.cdr.markForCheck();
   }
 
   writeValue(value: unknown): void {
     this.formValue = value ?? {};
+    this.prepareFields();
     this.pageIndex = this.clampPageIndex(this.pageIndex);
     this.queueViewportSync('auto');
     this.queuePercentEmit();
+    this.view = this.buildView();
     this.cdr.markForCheck();
   }
 
@@ -232,7 +233,10 @@ export class FormFlowComponent implements ControlValueAccessor, OnChanges, OnDes
   }
 
   setDisabledState(isDisabled: boolean): void {
+    if (this.controlDisabled === isDisabled) return;
     this.controlDisabled = isDisabled;
+    this.prepareFields();
+    this.view = this.buildView();
     this.cdr.markForCheck();
   }
 
@@ -263,14 +267,6 @@ export class FormFlowComponent implements ControlValueAccessor, OnChanges, OnDes
     return this.model?.layout === 'grouped';
   }
 
-  protected toneClass(): string {
-    return `form-flow--tone-${this.modelTone()}`;
-  }
-
-  private modelTone(): FormFlowTone {
-    return this.model?.tone ?? 'default';
-  }
-
   protected totalPageCount(): number {
     if (this.isGroupedLayout()) {
       return this.pages().length > 0 ? 1 : 0;
@@ -278,93 +274,46 @@ export class FormFlowComponent implements ControlValueAccessor, OnChanges, OnDes
     return this.pages().length + (this.hasSummaryPage() ? 1 : 0);
   }
 
-  protected isSummaryPage(): boolean {
-    return this.hasSummaryPage() && this.visiblePageIndex() >= this.pages().length;
-  }
-
-  protected activeStep(): FormFlowStepModel | null {
-    if (this.isGroupedLayout()) {
-      return null;
+  private buildView() {
+    const pages = this.pages();
+    const grouped = this.isGroupedLayout();
+    const carousel = this.isCarouselLayout();
+    const count = this.totalPageCount();
+    const index = this.visiblePageIndex();
+    const hasSummary = this.hasSummaryPage();
+    const summary = hasSummary && index >= pages.length;
+    const step = grouped || summary ? null : pages[index];
+    const fields = step ? this.fieldSteps[index] : null;
+    let totalMissing = 0;
+    let totalRequired = 0;
+    for (const page of this.fieldSteps) {
+      totalMissing += page.missing;
+      totalRequired += page.required;
     }
-    if (this.isSummaryPage()) {
-      return null;
-    }
-    return this.pages()[this.visiblePageIndex()] ?? null;
-  }
-
-  protected activeTitle(): string {
-    if (this.isGroupedLayout()) {
-      return this.model?.title ?? '';
-    }
-    if (this.isSummaryPage()) {
-      return this.model?.summary?.title?.trim() || this.i18n.translate('form.summary.title');
-    }
-    return this.activeStep()?.title ?? this.model?.title ?? '';
-  }
-
-  protected activeSubtitle(): string {
-    if (this.isGroupedLayout()) {
-      return this.model?.subtitle?.trim() || '';
-    }
-    if (this.isSummaryPage()) {
-      return this.model?.summary?.subtitle?.trim() || '';
-    }
-    return this.activeStep()?.subtitle?.trim() || this.model?.subtitle?.trim() || '';
-  }
-
-  protected activeStepIcon(): string {
-    if (this.isSummaryPage()) {
-      return this.model?.summary?.icon?.trim() || 'fact_check';
-    }
-    return this.activeStep()?.icon?.trim() || 'dynamic_form';
-  }
-
-  protected activeStepHasCardHeader(): boolean {
-    const header = this.activeStep()?.header ?? null;
-    return !!(header?.imageCard || header?.infoCard);
-  }
-
-  protected pageCounterLabel(): string {
-    const total = this.totalPageCount();
-    return total > 0 ? `${this.visiblePageIndex() + 1} / ${total}` : '0 / 0';
-  }
-
-  protected progressPercent(): number {
-    const total = this.totalPageCount();
-    if (total <= 1) {
-      return 100;
-    }
-    return Math.round(((this.visiblePageIndex() + 1) / total) * 100);
-  }
-
-  protected showSaveAction(): boolean {
-    if (!this.model?.save) {
-      return false;
-    }
-    if (this.isGroupedLayout()) {
-      return this.totalPageCount() > 0;
-    }
-    return this.totalPageCount() > 0 && this.visiblePageIndex() === this.totalPageCount() - 1;
-  }
-
-  protected saveLabel(): string {
-    return this.model?.save?.label?.trim() || this.i18n.translate('save');
-  }
-
-  protected saveIcon(): string {
-    return this.model?.save?.icon?.trim() || 'check';
-  }
-
-  protected saveAriaLabel(): string {
-    return this.model?.save?.ariaLabel?.trim() || this.saveLabel();
-  }
-
-  protected canSave(): boolean {
-    return !this.isDisabled()
-      && !this.saving
-      && this.model?.save?.disabled !== true
-      && this.showSaveAction()
-      && this.totalMissingRequiredCount() === 0;
+    const missing = fields?.missing ?? totalMissing;
+    const blocked = !grouped && missing > 0 && index < count - 1;
+    const save = this.model?.save;
+    const showSave = !!save && count > 0 && index === count - 1;
+    const disabled = this.isDisabled();
+    return {
+      busy: this.loading || this.phase !== 'ready', ready: this.phase !== 'loader',
+      grouped, carousel, disabled, pages, index, count, step, summary, hasSummary,
+      tone: `form-flow--tone-${this.model?.tone ?? 'default'}`,
+      title: step?.title ?? this.model?.title ?? '',
+      subtitle: summary ? this.model?.summary?.subtitle?.trim() || ''
+        : step?.subtitle?.trim() || this.model?.subtitle?.trim() || '',
+      icon: summary ? this.model?.summary?.icon?.trim() || 'fact_check' : step?.icon?.trim() || 'dynamic_form',
+      cardHeader: !!(step?.header?.imageCard || step?.header?.infoCard),
+      counter: count ? `${index + 1} / ${count}` : '0 / 0',
+      progress: count <= 1 ? 100 : Math.round(((index + 1) / count) * 100),
+      missing, totalMissing, blocked, complete: (fields?.required ?? totalRequired) > 0 && !missing,
+      swipeBlocked: (carousel || this.isMobileViewport) && blocked,
+      transform: grouped || carousel || this.isMobileViewport ? null : `translate3d(-${this.pageIndex * 100}%, 0, 0)`,
+      showSave, canSave: showSave && !disabled && !this.saving && !save?.disabled && !totalMissing,
+      saveIcon: save?.icon?.trim() || 'check', saveLabel: save?.label?.trim(), saveAria: save?.ariaLabel?.trim(),
+      emptyLabel: this.model?.summary?.emptyLabel?.trim(),
+      summaryTitle: this.model?.summary?.title?.trim()
+    };
   }
 
   protected goToPage(index: number, sourceEvent?: Event): void {
@@ -373,11 +322,12 @@ export class FormFlowComponent implements ControlValueAccessor, OnChanges, OnDes
       return;
     }
     const nextIndex = this.clampPageIndex(index);
-    if (this.isForwardNavigationBlocked(nextIndex) || nextIndex === this.visiblePageIndex()) {
+    if ((nextIndex > this.view.index && this.view.blocked) || nextIndex === this.visiblePageIndex()) {
       return;
     }
     if (this.isCarouselLayout()) {
       this.queueViewportSync('smooth', nextIndex);
+      this.view = this.buildView();
       return;
     }
     this.setPageIndex(nextIndex);
@@ -393,21 +343,20 @@ export class FormFlowComponent implements ControlValueAccessor, OnChanges, OnDes
 
   protected emitSave(sourceEvent?: Event): void {
     sourceEvent?.stopPropagation();
-    if (!this.canSave()) {
+    if (!this.view.canSave) {
       return;
     }
     this.onControlTouched();
     this.save.emit({
       value: this.formValue,
-      stepId: this.activeStep()?.id ?? 'summary',
+      stepId: this.view.step?.id ?? 'summary',
       stepIndex: this.visiblePageIndex(),
       sourceEvent
     });
   }
 
   protected controlValue(control: FormFlowControlModel): unknown {
-    const value = this.readPath(this.formValue, control.bind);
-    return control.valueFormat === 'csv' ? this.csvStringArrayValue(value) : value;
+    return formFlowControlValue(this.formValue, control, this.csvStringArrayValueCache);
   }
 
   protected controlTextValue(control: FormFlowControlModel): string {
@@ -428,12 +377,9 @@ export class FormFlowComponent implements ControlValueAccessor, OnChanges, OnDes
     return this.controlValue(control) === true;
   }
 
-  protected controlValidationError(control: FormFlowControlModel): string {
-    const validationError = control.validationError;
-    const resolved = typeof validationError === 'function'
-      ? validationError(this.controlValue(control), this.formValue)
-      : validationError;
-    return `${resolved ?? ''}`.trim();
+  protected controlValidationError(control: FormFlowControlModel, value: unknown): string {
+    const validate = control.validationError;
+    return typeof validate === 'function' ? validate(value, this.formValue)?.trim() ?? '' : '';
   }
 
   protected controlStringArrayValue(control: FormFlowControlModel): readonly string[] {
@@ -463,7 +409,13 @@ export class FormFlowComponent implements ControlValueAccessor, OnChanges, OnDes
     const nextValue = control.kind === 'number'
       ? this.normalizeNumberControlValue(formattedValue)
       : formattedValue;
-    this.formValue = this.writePath(this.formValue, control.bind, nextValue);
+    this.writeControl(control.bind, nextValue);
+  }
+
+  private writeControl(bind: FormFlowControlModel['bind'], value: unknown): void {
+    this.formValue = this.writePath(this.formValue, bind, value);
+    this.refreshBoundFields(bind);
+    this.view = this.buildView();
     this.onControlChange(this.formValue);
     this.onControlTouched();
     this.queuePercentEmit();
@@ -478,52 +430,107 @@ export class FormFlowComponent implements ControlValueAccessor, OnChanges, OnDes
     return Number.isFinite(numberValue) ? numberValue : value;
   }
 
-  protected updateDateControlValue(control: FormFlowControlModel, value: DateInputValue): void {
-    this.updateControlValue(control, value);
-  }
-
   protected isControlDisabled(control: FormFlowControlModel): boolean {
     return this.isDisabled() || control.disabled === true;
-  }
-
-  protected inputType(control: FormFlowControlModel): string {
-    return control.kind === 'date' ? 'date' : control.kind === 'number' ? 'number' : 'text';
   }
 
   protected menuConfig(control: FormFlowControlModel): FormFlowMenuControlConfig {
     return this.isMenuControlConfig(control.config) ? control.config : {};
   }
 
-  protected menuKind(control: FormFlowControlModel): AppMenuKind {
-    return this.menuConfig(control).kind ?? 'inline';
+  private prepareFields(): void {
+    this.fieldSteps = this.pages().map(step => this.prepareStep(step));
   }
 
-  protected menuLayout(control: FormFlowControlModel): AppMenuLayout {
-    return this.menuConfig(control).layout ?? 'row';
+  private prepareStep(step: FormFlowStepModel) {
+    const controls = step.controls.map(control => this.prepareField(control));
+    return {
+      header: step.headerControl ? this.prepareHeader(step.headerControl) : null,
+      controls,
+      summaryFields: step.controls.flatMap((control, index) =>
+        control.summary?.hidden || control.kind === 'section' ? [] : [{ control, index }]),
+      missing: controls.filter(field => field.missing).length,
+      required: controls.filter(field => field.required).length
+    };
   }
 
-  protected menuPanelMode(control: FormFlowControlModel): AppMenuPanelMode {
-    return this.menuConfig(control).panelMode ?? 'auto';
+  private prepareHeader(control: FormFlowControlModel) {
+    const value = this.controlValue(control);
+    return {
+      value, path: formFlowNormalizePath(control.bind),
+      menu: control.kind === 'toggle' ? null : this.controlMenu(control)
+    };
   }
 
-  protected menuTitle(control: FormFlowControlModel): string | null {
-    return this.menuConfig(control).title ?? null;
+  private prepareField(control: FormFlowControlModel) {
+    const kind = control.kind;
+    const path = formFlowNormalizePath(control.bind);
+    const required = control.required === true && path.length > 0;
+    const custom = !!this.customControls.renderers[kind];
+    const validate = typeof control.validationError === 'function';
+    const showSummary = kind === 'static' || kind === 'review'
+      || (this.hasSummaryPage() && kind !== 'section' && !control.summary?.hidden);
+    // Formatters and menu labels can read other controls and external signals.
+    const liveSummary = showSummary && (kind === 'menu' || !!control.summary?.value);
+    const value = kind === 'number' ? this.controlNumberValue(control)
+      : kind === 'checkbox' ? this.controlBooleanValue(control)
+      : kind === 'menu' ? this.controlValue(control)
+      : kind === 'date' || kind === 'image-carousel' || kind === 'section' || kind === 'table'
+        || kind === 'text-cards' || kind === 'review' || kind === 'static' || custom ? null
+      : this.controlTextValue(control);
+    return {
+      path, enabledPath: control.enabledBind ? formFlowNormalizePath(control.enabledBind) : null,
+      value, length: typeof value === 'string' ? value.length : 0,
+      required, missing: required && formFlowIsControlMissingRequired(control, this.formValue),
+      validate, validationValue: validate ? this.controlValue(control) : undefined,
+      error: typeof control.validationError === 'string' ? control.validationError.trim() : '',
+      liveSummary, summary: showSummary && !liveSummary ? this.summaryValue(control, '') : '',
+      summaryLabel: showSummary ? control.summary?.label?.trim() || control.label?.trim() || control.id : '',
+      menu: kind === 'menu' ? this.controlMenu(control) : null,
+      accessory: control.accessory?.menu ? this.accessoryMenu(control) : null,
+      date: kind === 'date' ? this.dateInputModel(control) : null,
+      dateValue: kind === 'date' ? this.dateControlValue(control) : null,
+      image: kind === 'image-carousel' ? this.imageConfig(control) : null,
+      images: kind === 'image-carousel' ? this.controlStringArrayValue(control) : this.emptyStringArray,
+      link: kind === 'link' ? this.linkConfig(control) : null,
+      location: kind === 'location' ? this.locationConfig(control) : null,
+      cards: kind === 'text-cards' ? this.textCardsConfig(control) : null,
+      rows: kind === 'table' ? this.tableRows(control) : null,
+      context: custom ? this.customControlContext(control) : null
+    };
   }
 
-  protected menuFilterable(control: FormFlowControlModel): boolean {
-    return this.menuConfig(control).filterable === true;
+  private refreshBoundFields(bind: FormFlowControlModel['bind']): void {
+    // A write affects the same path, its ancestors and its descendants, including root bindings.
+    const changed = formFlowNormalizePath(bind);
+    const affected = (path: readonly (string | number)[]) =>
+      path.every((key, index) => index >= changed.length || key === changed[index]);
+    this.pages().forEach((step, index) => {
+      const fields = this.fieldSteps[index];
+      if (!fields) return;
+      if (fields.header && step.headerControl && affected(fields.header.path)) {
+        fields.header = this.prepareHeader(step.headerControl);
+      }
+      step.controls.forEach((control, i) => {
+        const previous = fields.controls[i];
+        if (!affected(previous.path) && !(previous.enabledPath && affected(previous.enabledPath))) return;
+        const field = this.prepareField(control);
+        fields.missing += Number(field.missing) - Number(previous.missing);
+        fields.controls[i] = field;
+      });
+    });
   }
 
-  protected menuCloseOnSelect(control: FormFlowControlModel): boolean {
-    return this.menuConfig(control).closeOnSelect !== false;
+  protected controlMenu(control: FormFlowControlModel) {
+    const config = this.menuConfig(control);
+    const menu = resolveAppMenu(config, config.kind ?? 'inline');
+    menu.trigger = this.menuTriggerForControl(control, menu.trigger);
+    return menu;
   }
 
-  protected menuTrigger(control: FormFlowControlModel): AppMenuTrigger | null {
-    return this.menuTriggerForControl(control, this.menuConfig(control).trigger ?? null);
-  }
-
-  protected menuModel(control: FormFlowControlModel): AppMenuModel<string, unknown> | null {
-    return this.menuConfig(control).model ?? null;
+  protected accessoryMenu(control: FormFlowControlModel) {
+    const config = control.accessory?.menu;
+    return this.isMenuControlConfig(config) ? resolveAppMenu(config, config.kind ?? 'inline') : null;
   }
 
   protected textCardsConfig(control: FormFlowControlModel): TextCardsConfig {
@@ -532,46 +539,6 @@ export class FormFlowComponent implements ControlValueAccessor, OnChanges, OnDes
 
   protected tableRows(control: FormFlowControlModel): import('./form-flow.types').FormFlowTableControlConfig['rows'] {
     return (control.config as import('./form-flow.types').FormFlowTableControlConfig | null)?.rows ?? [];
-  }
-
-  protected menuItems(control: FormFlowControlModel): readonly AppMenuItem<string, unknown>[] {
-    return this.menuConfig(control).items ?? [];
-  }
-
-  protected accessoryMenuConfig(control: FormFlowControlModel): FormFlowMenuControlConfig | null {
-    return this.isMenuControlConfig(control.accessory?.menu) ? control.accessory.menu : null;
-  }
-
-  protected accessoryMenuKind(control: FormFlowControlModel): AppMenuKind {
-    return this.accessoryMenuConfig(control)?.kind ?? 'inline';
-  }
-
-  protected accessoryMenuLayout(control: FormFlowControlModel): AppMenuLayout {
-    return this.accessoryMenuConfig(control)?.layout ?? 'row';
-  }
-
-  protected accessoryMenuPanelMode(control: FormFlowControlModel): AppMenuPanelMode {
-    return this.accessoryMenuConfig(control)?.panelMode ?? 'auto';
-  }
-
-  protected accessoryMenuTitle(control: FormFlowControlModel): string | null {
-    return this.accessoryMenuConfig(control)?.title ?? null;
-  }
-
-  protected accessoryMenuTrigger(control: FormFlowControlModel): AppMenuTrigger | null {
-    return this.accessoryMenuConfig(control)?.trigger ?? null;
-  }
-
-  protected accessoryMenuModel(control: FormFlowControlModel): AppMenuModel<string, unknown> | null {
-    return this.accessoryMenuConfig(control)?.model ?? null;
-  }
-
-  protected accessoryMenuItems(control: FormFlowControlModel): readonly AppMenuItem<string, unknown>[] {
-    return this.accessoryMenuConfig(control)?.items ?? [];
-  }
-
-  protected accessoryMenuCloseOnSelect(control: FormFlowControlModel): boolean {
-    return this.accessoryMenuConfig(control)?.closeOnSelect !== false;
   }
 
   protected emitControlAction(
@@ -609,11 +576,13 @@ export class FormFlowComponent implements ControlValueAccessor, OnChanges, OnDes
   }
 
   protected imageConfig(control: FormFlowControlModel): FormFlowImageCarouselControlConfig {
-    return this.isImageCarouselControlConfig(control.config) ? control.config : {};
+    return this.isRecord(control.config) ? control.config as FormFlowImageCarouselControlConfig : {};
   }
 
-  protected dateConfig(control: FormFlowControlModel): FormFlowDateControlConfig {
-    return this.isDateControlConfig(control.config) ? control.config : {};
+  private controlModel(control: FormFlowControlModel): Record<string, unknown> {
+    const config = control.config;
+    const model = this.isRecord(config) ? config['model'] : null;
+    return this.isRecord(model) ? model : {};
   }
 
   protected dateControlValue(control: FormFlowControlModel): DateInputValue {
@@ -622,12 +591,9 @@ export class FormFlowComponent implements ControlValueAccessor, OnChanges, OnDes
   }
 
   protected dateInputModel(control: FormFlowControlModel): DateInputModel {
-    const config = this.dateConfig(control);
-    const model = config.model ?? {};
+    const model: DateInputModel = this.controlModel(control);
     return {
       ...model,
-      mode: model.mode ?? 'single',
-      precision: model.precision ?? 'date',
       valueFormat: model.valueFormat ?? 'iso-date',
       field: {
         ...(model.field ?? {}),
@@ -635,17 +601,16 @@ export class FormFlowComponent implements ControlValueAccessor, OnChanges, OnDes
         placeholder: model.field?.placeholder ?? control.placeholder ?? 'YYYY/MM/DD',
         required: model.field?.required ?? control.required === true
       },
-      meta: model.meta ?? config.meta ?? null,
       disabled: this.isControlDisabled(control) || model.disabled === true
     };
   }
 
   protected locationConfig(control: FormFlowControlModel): LocationInputConfig {
-    return this.isLocationControlConfig(control.config) ? control.config.model ?? {} : {};
+    return this.controlModel(control);
   }
 
   protected linkConfig(control: FormFlowControlModel): LinkInputConfig {
-    const model = this.isLinkControlConfig(control.config) ? control.config.model ?? {} : {};
+    const model: LinkInputConfig = this.controlModel(control);
     return {
       ...model,
       label: model.label ?? control.label ?? null,
@@ -667,7 +632,7 @@ export class FormFlowComponent implements ControlValueAccessor, OnChanges, OnDes
 
   protected controlEnabled(control: FormFlowControlModel): boolean {
     return control.enabledBind
-      ? this.readPath(this.formValue, control.enabledBind) === true
+      ? formFlowReadPath(this.formValue, control.enabledBind) === true
       : true;
   }
 
@@ -679,133 +644,32 @@ export class FormFlowComponent implements ControlValueAccessor, OnChanges, OnDes
     if (!enabledBind) {
       return;
     }
-    this.formValue = this.writePath(this.formValue, enabledBind, enabled === true);
-    this.onControlChange(this.formValue);
-    this.onControlTouched();
-    this.queuePercentEmit();
-    this.cdr.markForCheck();
+    this.writeControl(enabledBind, enabled === true);
   }
 
-  protected summaryTitle(): string {
-    return this.model?.summary?.title?.trim() || this.i18n.translate('form.summary.title');
-  }
-
-  protected summaryEmptyLabel(): string {
-    return this.model?.summary?.emptyLabel?.trim() || this.i18n.translate('not.set');
-  }
-
-  protected summaryControls(step: FormFlowStepModel): readonly FormFlowControlModel[] {
-    return step.controls.filter(control => {
-      if (control.summary?.hidden === true || control.kind === 'section') {
-        return false;
-      }
-      if (this.model?.summary?.includeEmpty === true) {
-        return true;
-      }
-      return this.summaryValue(control).length > 0;
-    });
-  }
-
-  protected summaryLabel(control: FormFlowControlModel): string {
-    return control.summary?.label?.trim() || control.label?.trim() || control.id;
-  }
-
-  protected summaryValue(control: FormFlowControlModel): string {
+  protected summaryValue(control: FormFlowControlModel, empty?: string): string {
     const explicitValue = control.summary?.value?.(this.formValue, control);
     const value = explicitValue === undefined ? this.controlValue(control) : explicitValue;
     const labels = control.kind === 'menu' ? this.menuSelectionLabels(control, value) : [];
     if (labels.length > 0) {
       return labels.join(', ');
     }
+    const emptyLabel = control.summary?.emptyLabel?.trim() || (empty ?? (this.view.emptyLabel || this.i18n.translate('not.set')));
     if (Array.isArray(value)) {
       const arrayLabel = value.map(item => `${item ?? ''}`.trim()).filter(Boolean).join(', ');
-      return arrayLabel || control.summary?.emptyLabel?.trim() || this.summaryEmptyLabel();
+      return arrayLabel || emptyLabel;
     }
     if (typeof value === 'boolean') {
       return value ? 'Yes' : 'No';
     }
     if (value === null || value === undefined || (typeof value === 'string' && value.trim().length === 0)) {
-      return control.summary?.emptyLabel?.trim() || this.summaryEmptyLabel();
+      return emptyLabel;
     }
     return `${value}`;
   }
 
-  protected isSummaryValueEmpty(control: FormFlowControlModel): boolean {
-    const value = this.summaryValue(control);
-    return value.length === 0 || value === this.summaryEmptyLabel() || value === control.summary?.emptyLabel;
-  }
-
   protected visiblePageIndex(): number {
     return this.clampPageIndex(this.pendingPageIndex ?? this.pageIndex);
-  }
-
-  protected isPageActive(index: number): boolean {
-    if (this.isGroupedLayout()) {
-      return true;
-    }
-    return this.visiblePageIndex() === index;
-  }
-
-  protected isStepMissingRequired(step: FormFlowStepModel): boolean {
-    return this.stepMissingRequiredCount(step) > 0;
-  }
-
-  protected currentPageMissingRequired(): boolean {
-    if (this.isGroupedLayout()) {
-      return this.totalMissingRequiredCount() > 0;
-    }
-    const step = this.activeStep();
-    return step ? this.isStepMissingRequired(step) : this.totalMissingRequiredCount() > 0;
-  }
-
-  protected currentMissingRequiredCount(): number {
-    if (this.isGroupedLayout()) {
-      return this.totalMissingRequiredCount();
-    }
-    const step = this.activeStep();
-    return step ? this.stepMissingRequiredCount(step) : this.totalMissingRequiredCount();
-  }
-
-  protected currentPageRequiredComplete(): boolean {
-    if (this.isGroupedLayout()) {
-      return this.totalRequiredControlCount() > 0 && this.totalMissingRequiredCount() === 0;
-    }
-    const step = this.activeStep();
-    if (step) {
-      return this.stepRequiredControlCount(step) > 0 && this.stepMissingRequiredCount(step) === 0;
-    }
-    return this.totalRequiredControlCount() > 0 && this.totalMissingRequiredCount() === 0;
-  }
-
-  protected isRequiredControlMissing(control: FormFlowControlModel): boolean {
-    return this.isControlMissingRequired(control);
-  }
-
-  protected totalMissingRequiredCount(): number {
-    return this.pages().reduce((total, step) => total + this.stepMissingRequiredCount(step), 0);
-  }
-
-  protected nextStepBlocked(): boolean {
-    if (this.isGroupedLayout()) {
-      return false;
-    }
-    const currentIndex = this.visiblePageIndex();
-    return currentIndex < this.totalPageCount() - 1 && this.isForwardNavigationBlocked(currentIndex + 1);
-  }
-
-  protected forwardSwipeBlocked(): boolean {
-    return (this.isCarouselLayout() || this.isMobileViewport) && this.nextStepBlocked();
-  }
-
-  protected allHorizontalSwipeBlocked(): boolean {
-    return this.forwardSwipeBlocked() && this.visiblePageIndex() <= 0;
-  }
-
-  protected pageTrackTransform(): string | null {
-    if (this.isGroupedLayout()) {
-      return null;
-    }
-    return this.isCarouselLayout() || this.isMobileViewport ? null : `translate3d(-${this.pageIndex * 100}%, 0, 0)`;
   }
 
   protected onFlowViewportScroll(): void {
@@ -832,7 +696,7 @@ export class FormFlowComponent implements ControlValueAccessor, OnChanges, OnDes
   }
 
   protected onFlowViewportTouchStart(event: TouchEvent): void {
-    if (!this.forwardSwipeBlocked()) {
+    if (!this.view.swipeBlocked) {
       this.clearTouchState();
       return;
     }
@@ -846,7 +710,7 @@ export class FormFlowComponent implements ControlValueAccessor, OnChanges, OnDes
   }
 
   protected onFlowViewportTouchMove(event: TouchEvent): void {
-    if (!this.forwardSwipeBlocked()) {
+    if (!this.view.swipeBlocked) {
       this.clearTouchState();
       return;
     }
@@ -868,19 +732,11 @@ export class FormFlowComponent implements ControlValueAccessor, OnChanges, OnDes
   }
 
   protected onFlowViewportWheel(event: WheelEvent): void {
-    if (!this.forwardSwipeBlocked() || !this.isForwardWheelGesture(event.deltaX, event.deltaY)) {
+    if (!this.view.swipeBlocked || !this.isForwardWheelGesture(event.deltaX, event.deltaY)) {
       return;
     }
     event.preventDefault();
     event.stopPropagation();
-  }
-
-  protected trackByStepId(_index: number, step: FormFlowStepModel): string {
-    return step.id;
-  }
-
-  protected trackByControlId(_index: number, control: FormFlowControlModel): string {
-    return control.id;
   }
 
   private clampPageIndex(index: number): number {
@@ -898,42 +754,15 @@ export class FormFlowComponent implements ControlValueAccessor, OnChanges, OnDes
     }
     this.pageIndex = nextIndex;
     this.pendingPageIndex = null;
+    this.view = this.buildView();
     this.onControlTouched();
     this.cdr.markForCheck();
-  }
-
-  protected isForwardNavigationBlocked(targetIndex: number): boolean {
-    if (this.isGroupedLayout()) {
-      return false;
-    }
-    return targetIndex > this.visiblePageIndex() && this.currentPageMissingRequired();
-  }
-
-  private stepMissingRequiredCount(step: FormFlowStepModel): number {
-    return formFlowMissingRequiredControls({
-      title: '',
-      steps: [step]
-    }, this.formValue).length;
-  }
-
-  private stepRequiredControlCount(step: FormFlowStepModel): number {
-    return step.controls.filter(control =>
-      control.required === true && formFlowNormalizePath(control.bind).length > 0
-    ).length;
-  }
-
-  private totalRequiredControlCount(): number {
-    return this.pages().reduce((total, step) => total + this.stepRequiredControlCount(step), 0);
-  }
-
-  private isControlMissingRequired(control: FormFlowControlModel): boolean {
-    return formFlowIsControlMissingRequired(control, this.formValue);
   }
 
   private currentPushState(): Omit<FormFlowPushEvent, 'signal'> {
     return {
       value: this.formValue,
-      stepId: this.activeStep()?.id ?? 'summary',
+      stepId: this.view.step?.id ?? 'summary',
       stepIndex: this.visiblePageIndex()
     };
   }
@@ -951,29 +780,6 @@ export class FormFlowComponent implements ControlValueAccessor, OnChanges, OnDes
 
   private resolvedPushIntervalMs(): number {
     return Math.max(0, Math.trunc(Number(this.model?.pushIntervalMs) || 0));
-  }
-
-  private readPath(source: unknown, path: FormFlowControlModel['bind']): unknown {
-    const segments = formFlowNormalizePath(path);
-    if (segments.length === 0) {
-      return source;
-    }
-    let current = source;
-    for (const segment of segments) {
-      if (current === null || current === undefined) {
-        return undefined;
-      }
-      if (Array.isArray(current) && typeof segment === 'number') {
-        current = current[segment];
-        continue;
-      }
-      if (this.isRecord(current)) {
-        current = current[String(segment)];
-        continue;
-      }
-      return undefined;
-    }
-    return current;
   }
 
   private writePath(source: unknown, path: FormFlowControlModel['bind'], value: unknown): unknown {
@@ -1014,32 +820,16 @@ export class FormFlowComponent implements ControlValueAccessor, OnChanges, OnDes
     return clone;
   }
 
-  private csvStringArrayValue(value: unknown): readonly string[] {
-    if (Array.isArray(value)) {
-      return value.map(item => `${item ?? ''}`.trim()).filter(Boolean);
-    }
-    const textValue = `${value ?? ''}`;
-    const cached = this.csvStringArrayValueCache.get(textValue);
-    if (cached) {
-      return cached;
-    }
-    const normalized = textValue
-      .split(',')
-      .map(item => item.trim())
-      .filter(Boolean);
-    this.csvStringArrayValueCache.set(textValue, normalized);
-    return normalized;
-  }
-
   private csvStringValue(value: unknown): string {
-    return this.csvStringArrayValue(value).join(', ');
+    return formFlowCsvStringArrayValue(value, this.csvStringArrayValueCache).join(', ');
   }
 
   private menuTriggerForControl(control: FormFlowControlModel, trigger: AppMenuTrigger | null): AppMenuTrigger | null {
     if (!trigger || trigger.action === 'custom') {
       return trigger;
     }
-    const selectedItems = this.selectedMenuItems(control);
+    const value = this.controlValue(control);
+    const selectedItems = this.selectedMenuItems(control, value);
     const baseLabel = this.resolveMenuText(trigger.label);
     const selectedLabels = selectedItems
       .map(selected => this.resolveMenuText(selected.item.label))
@@ -1050,7 +840,7 @@ export class FormFlowComponent implements ControlValueAccessor, OnChanges, OnDes
       ? this.menuItemLabels(control).has(this.normalizeMenuText(baseLabel))
       : false;
     const signature = [
-      this.controlValueSignature(this.controlValue(control)),
+      this.controlValueSignature(value),
       baseLabel,
       selectedLabels.join('|'),
       selectedIcon,
@@ -1063,12 +853,14 @@ export class FormFlowComponent implements ControlValueAccessor, OnChanges, OnDes
     }
     const nextTrigger: AppMenuTrigger = { ...trigger };
     if (selectedLabels.length > 0 && baseLabel) {
-      nextTrigger.label = selectedLabels.join(', ');
+      nextTrigger.label = selectedItems.some(({item}) => typeof item.label === 'function')
+        ? () => selectedItems.map(({item}) => this.resolveMenuText(item.label)).filter(Boolean).join(', ')
+        : selectedLabels.join(', ');
     } else if (selectedLabels.length === 0 && baseLabelIsItemLabel) {
       nextTrigger.label = undefined;
     }
     if (selectedIcon) {
-      nextTrigger.icon = selectedIcon;
+      nextTrigger.icon = selectedItems[0].item.icon;
     }
     if (selectedPalette) {
       nextTrigger.palette = selectedPalette;
@@ -1080,90 +872,29 @@ export class FormFlowComponent implements ControlValueAccessor, OnChanges, OnDes
     return nextTrigger;
   }
 
-  private selectedMenuItems(control: FormFlowControlModel): FormFlowSelectedMenuItem[] {
-    const value = this.controlValue(control);
-    const valueKey = this.menuModel(control)?.valueKey ?? null;
-    return this.flattenMenuItemsWithGroupPalette(control)
-      .filter(selected => this.isMenuItemSelectedByValue(selected.item, value, valueKey));
+  private selectedMenuItems(control: FormFlowControlModel, value: unknown): FormFlowSelectedMenuItem[] {
+    const config = this.menuConfig(control);
+    const selected: FormFlowSelectedMenuItem[] = [];
+    visitAppMenuItems(config, (item, groupPalette) => {
+      if (item.kind !== 'divider' && item.kind !== 'section' && appMenuItemSelectedByValue(item, value, config.model?.valueKey)) {
+        selected.push({ item, groupPalette });
+      }
+    });
+    return selected;
   }
 
   private menuItemLabels(control: FormFlowControlModel): Set<string> {
-    return new Set(
-      this.flattenMenuItemsWithGroupPalette(control)
-        .map(selected => this.normalizeMenuText(this.resolveMenuText(selected.item.label)))
-        .filter(Boolean)
-    );
-  }
-
-  private flattenMenuItemsWithGroupPalette(control: FormFlowControlModel): FormFlowSelectedMenuItem[] {
-    const config = this.menuConfig(control);
-    const items: FormFlowSelectedMenuItem[] = [];
-    const visit = (item: AppMenuItem<string, unknown>, groupPalette?: AppMenuItem<string, unknown>['palette']): void => {
-      items.push({ item, groupPalette });
-      for (const child of item.items ?? []) {
-        visit(child, groupPalette);
+    const labels = new Set<string>();
+    visitAppMenuItems(this.menuConfig(control), item => {
+      if (item.kind !== 'divider' && item.kind !== 'section') {
+        labels.add(this.normalizeMenuText(this.resolveMenuText(item.label)));
       }
-      for (const group of item.model?.groups ?? []) {
-        for (const child of group.items ?? []) {
-          visit(child, group.palette);
-        }
-      }
-      for (const group of item.model?.nodes ?? []) {
-        for (const child of group.items ?? []) {
-          visit(child, group.palette);
-        }
-      }
-    };
-    for (const item of config.items ?? []) {
-      visit(item);
-    }
-    for (const group of config.model?.groups ?? []) {
-      for (const item of group.items ?? []) {
-        visit(item, group.palette);
-      }
-    }
-    for (const group of config.model?.nodes ?? []) {
-      for (const item of group.items ?? []) {
-        visit(item, group.palette);
-      }
-    }
-    return items.filter(selected => {
-      const kind = selected.item.kind ?? 'action';
-      return kind !== 'divider' && kind !== 'section';
     });
-  }
-
-  private isMenuItemSelectedByValue(
-    item: AppMenuItem<string, unknown>,
-    selectedValue: unknown,
-    valueKey: AppMenuValueKey | null
-  ): boolean {
-    const itemValue = item.value !== undefined ? item.value : item.id;
-    if (Array.isArray(selectedValue)) {
-      return selectedValue.some(value => this.menuValuesEqual(value, itemValue, valueKey));
-    }
-    return this.menuValuesEqual(selectedValue, itemValue, valueKey);
-  }
-
-  private menuValuesEqual(first: unknown, second: unknown, valueKey: AppMenuValueKey | null): boolean {
-    if (!valueKey) {
-      return Object.is(first, second);
-    }
-    return Object.is(this.menuValueIdentity(first, valueKey), this.menuValueIdentity(second, valueKey));
-  }
-
-  private menuValueIdentity(value: unknown, valueKey: AppMenuValueKey): unknown {
-    if (typeof valueKey === 'function') {
-      return valueKey(value);
-    }
-    if (value && typeof value === 'object' && valueKey in value) {
-      return (value as Record<string, unknown>)[valueKey];
-    }
-    return value;
+    return labels;
   }
 
   private resolveMenuText(value: unknown): string {
-    const resolved = typeof value === 'function' ? (value as () => unknown)() : value;
+    const resolved = appMenuResolveLiveValue(value);
     return `${resolved ?? ''}`.trim();
   }
 
@@ -1185,58 +916,10 @@ export class FormFlowComponent implements ControlValueAccessor, OnChanges, OnDes
   }
 
   private menuSelectionLabels(control: FormFlowControlModel, value: unknown): string[] {
-    const selectedValues = Array.isArray(value) ? value.map(item => `${item}`) : [`${value ?? ''}`];
-    const selectedSet = new Set(selectedValues.filter(item => item.trim().length > 0));
-    if (selectedSet.size === 0) {
-      return [];
-    }
-    return this.flattenMenuItems(control).filter(item => {
-      const itemValue = item.value === undefined ? item.id : item.value;
-      return selectedSet.has(`${itemValue}`);
-    }).map(item => this.resolveMenuLabel(item)).filter(label => label.length > 0);
-  }
-
-  private flattenMenuItems(control: FormFlowControlModel): AppMenuItem<string, unknown>[] {
-    const config = this.menuConfig(control);
-    const items: AppMenuItem<string, unknown>[] = [...(config.items ?? [])];
-    for (const group of config.model?.groups ?? []) {
-      items.push(...(group.items ?? []));
-    }
-    for (const group of config.model?.nodes ?? []) {
-      items.push(...(group.items ?? []));
-    }
-    const flattened: AppMenuItem<string, unknown>[] = [];
-    const visit = (item: AppMenuItem<string, unknown>): void => {
-      flattened.push(item);
-      for (const child of item.items ?? []) {
-        visit(child);
-      }
-      for (const group of item.model?.groups ?? []) {
-        for (const child of group.items ?? []) {
-          visit(child);
-        }
-      }
-      for (const group of item.model?.nodes ?? []) {
-        for (const child of group.items ?? []) {
-          visit(child);
-        }
-      }
-    };
-    for (const item of items) {
-      visit(item);
-    }
-    return flattened;
-  }
-
-  private resolveMenuLabel(item: AppMenuItem<string, unknown>): string {
-    const label = item.label;
-    if (typeof label === 'function') {
-      return `${label() ?? ''}`;
-    }
-    if (label && typeof label === 'object' && 'asReadonly' in label) {
-      return '';
-    }
-    return `${label ?? item.id}`;
+    if (value == null || (typeof value === 'string' && !value.trim())) return [];
+    return this.selectedMenuItems(control, value)
+      .map(({ item }) => this.resolveMenuText(item.label ?? item.id))
+      .filter(Boolean);
   }
 
   private isRecord(value: unknown): value is Record<string, unknown> {
@@ -1245,22 +928,6 @@ export class FormFlowComponent implements ControlValueAccessor, OnChanges, OnDes
 
   private isMenuControlConfig(config: FormFlowControlModel['config']): config is FormFlowMenuControlConfig {
     return this.isRecord(config) && ('model' in config || 'items' in config || 'trigger' in config || 'filterable' in config);
-  }
-
-  private isImageCarouselControlConfig(config: FormFlowControlModel['config']): config is FormFlowImageCarouselControlConfig {
-    return this.isRecord(config) && ('slotCount' in config || 'previewMode' in config || 'uploadOwnerId' in config);
-  }
-
-  private isDateControlConfig(config: FormFlowControlModel['config']): config is FormFlowDateControlConfig {
-    return this.isRecord(config) && ('meta' in config || 'model' in config);
-  }
-
-  private isLocationControlConfig(config: FormFlowControlModel['config']): config is FormFlowLocationControlConfig {
-    return this.isRecord(config) && this.isRecord(config['model']);
-  }
-
-  private isLinkControlConfig(config: FormFlowControlModel['config']): config is FormFlowLinkControlConfig {
-    return this.isRecord(config) && this.isRecord(config['model']);
   }
 
   private isDateRangeValue(value: unknown): value is Exclude<DateInputValue, string | null> {
@@ -1335,6 +1002,7 @@ export class FormFlowComponent implements ControlValueAccessor, OnChanges, OnDes
       this.viewportScrollLockTargetIndex = null;
       if (finalIndex === null) {
         this.pendingPageIndex = null;
+        this.view = this.buildView();
         this.cdr.markForCheck();
         return;
       }
@@ -1399,7 +1067,4 @@ export class FormFlowComponent implements ControlValueAccessor, OnChanges, OnDes
     return slides[index]?.offsetLeft ?? -1;
   }
 
-  private readViewportWidth(): number {
-    return typeof globalThis.window === 'undefined' ? 1024 : globalThis.window.innerWidth;
-  }
 }

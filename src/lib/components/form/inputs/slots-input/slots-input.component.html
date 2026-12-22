@@ -1,4 +1,4 @@
-@if (shouldShowPanel()) {
+@if (panel.visible) {
 <section class="event-slots-panel">
   <div class="event-slots-panel-head">
     <div class="event-slots-panel-title-wrap">
@@ -8,53 +8,50 @@
           <span>{{ resolvedConfig.title }}</span>
         </span>
       </span>
-      @if (!readOnly) {
-      <p class="event-slots-panel-subtitle">{{ slotsPanelSubtitle() }}</p>
+      @if (panel.subtitle !== null) {
+      <p class="event-slots-panel-subtitle">{{ panel.subtitle }}</p>
       }
     </div>
-    @if (canUpdateSlotsConfig()) {
+    @if (panel.editable) {
     <div class="event-slots-panel-actions">
-      <button type="button" class="event-slots-enable-btn" [class.event-slots-enable-btn-on]="slotsEnabled()"
-        [class.event-slots-enable-btn-off]="!slotsEnabled()" [disabled]="!canUpdateSlotsConfig()"
-        (click)="toggleSlotsEnabled($event)" [attr.aria-label]="slotLabel('slotsToggleAria') | i18n">
-        <mat-icon>{{ slotsEnabled() ? 'toggle_on' : 'toggle_off' }}</mat-icon>
-        <span>{{ slotsEnabled() ? ('on' | i18n) : ('off' | i18n) }}</span>
+      <button type="button" class="event-slots-enable-btn" [class.event-slots-enable-btn-on]="panel.enabled"
+        [class.event-slots-enable-btn-off]="!panel.enabled"
+        (click)="toggleSlotsEnabled($event)" [attr.aria-label]="panel.toggleAria | i18n">
+        <mat-icon>{{ panel.enabled ? 'toggle_on' : 'toggle_off' }}</mat-icon>
+        <span>{{ panel.enabled ? ('on' | i18n) : ('off' | i18n) }}</span>
       </button>
     </div>
     }
-    @if (canConfigureSlotsSeries()) {
+    @if (panel.addItems.length) {
     <div class="event-slots-panel-secondary-actions">
       <app-menu
         class="event-slots-summary-add-menu"
         kind="inline"
-        [items]="slotSummaryAddMenuItems()"
+        [items]="panel.addItems"
         (itemSelect)="onSlotSummaryAddSelect($event)"
       ></app-menu>
     </div>
     }
   </div>
-  @if (slotsEnabled()) {
+  @if (panel.enabled) {
   <div class="event-slots-panel-body">
     <div class="event-slots-summary">
-      @if (slotSummaryBaseItems().length > 0) {
+      @if (summaryRows.length > 0) {
         <div class="event-slots-summary-list">
-          @for (slot of slotSummaryBaseItems(); track slotTrackId($index, slot); let i = $index) {
-          <app-text-card
-            class="event-slots-summary-card"
-            [tone]="slotSummaryCardTone(slot)"
-            icon="schedule"
-            [title]="slotTemplateLabel(i)"
-            [meta]="slotSummaryWindowLabel(slot)"
-            [menuTitle]="slotTemplateLabel(i)"
-            [menuPalette]="slotSummaryMenuPalette(slot)"
-            [menuCounter]="slotOverrideCount(slot) || null"
-            [menuItems]="slotSummaryMenuItems(slot)"
-            (menuSelect)="onBaseSlotSummaryMenuSelect(i, $event)"
-          ></app-text-card>
+          @for (row of summaryRows; track row.key) {
+            <app-text-card
+              class="event-slots-summary-card"
+              [tone]="row.tone"
+              icon="schedule"
+              [title]="row.title"
+              [meta]="row.meta"
+              [menu]="row.menu"
+            ></app-text-card>
           }
         </div>
+        <app-menu-outlet (itemSelect)="onBaseSlotSummaryMenuSelect($event)" />
         } @else {
-        <div class="event-slots-summary-empty">{{ slotLabel('slotsEmpty') | i18n }}</div>
+        <div class="event-slots-summary-empty">{{ panel.empty | i18n }}</div>
         }
     </div>
   </div>
@@ -63,10 +60,10 @@
 }
 
 @if (showSchedulePopup) {
-<app-popup [model]="schedulePopupModel()" [zIndex]="popupZIndex">
+<app-popup [model]="popup!" [zIndex]="popupZIndex">
   <app-form-flow
     class="event-slots-schedule-flow"
-    [model]="scheduleFlowModel()"
+    [model]="flow"
     [ngModel]="scheduleFlowValue"
     (ngModelChange)="onScheduleFlowValueChange($event)"
   ></app-form-flow>

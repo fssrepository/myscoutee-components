@@ -1,5 +1,6 @@
+import { isMobileViewport } from '@fssrepository/myscoutee-components/foundation';
 import { NgTemplateOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, HostListener, OnDestroy, OnInit, effect, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, HostListener, OnDestroy, OnInit, computed, effect, inject, input, signal } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 
 import type { TourDialogSection, TourDialogStep, TourDialogModel, TourDialogActions, TourDialogOptions } from './tour-dialog.types';
@@ -59,6 +60,12 @@ export class TourDialogComponent implements OnInit, OnDestroy {
   private fieldsRoot: HTMLElement | null = null;
   private readonly fieldElements = new Map<string, HTMLElement[]>();
 
+  private readonly visible = computed(() => {
+    const model = this.model();
+    return model.open && !model.loading && (model.noGuide || model.loadError
+      || (!!this.frame() && (this.hasPresented() || this.positionReady())));
+  });
+
   constructor() {
     effect(() => this.step.set(this.model().stepIndex));
     effect(() => {
@@ -82,7 +89,7 @@ export class TourDialogComponent implements OnInit, OnDestroy {
       this.schedulePosition();
     });
     effect(() => {
-      const visible = !this.model().loading && (this.model().noGuide || this.model().loadError || (Boolean(this.frame()) && (this.hasPresented() || this.positionReady())));
+      const visible = this.visible();
       this.actions().visibleChange(visible);
       // Register Back only for the actual guide or its stable feedback card.
       if (visible && !this.navigationToken) {
@@ -135,33 +142,29 @@ export class TourDialogComponent implements OnInit, OnDestroy {
     this.actions().close();
   }
 
-  protected currentStep(): TourDialogStep | null {
+  protected readonly currentStep = computed<TourDialogStep | null>(() => {
     return this.steps()[this.step()] ?? null;
-  }
+  });
 
-  protected progress(): string {
+  protected readonly progress = computed<string>(() => {
     const total = this.steps().length;
     return total ? `${Math.min(this.step() + 1, total)} / ${total}` : '';
-  }
+  });
 
-  protected heading(): string {
+  protected readonly heading = computed<string>(() => {
     if (this.model().noGuide) return this.model().labels.heading;
     return this.model().content?.title || this.model().labels.heading;
-  }
+  });
 
-  protected title(): string {
+  protected readonly title = computed<string>(() => {
     const field = this.currentStep();
     return this.currentSection()?.title || (field ? this.fieldLabel(field) : this.heading());
-  }
+  });
 
-  protected body(): string {
+  protected readonly body = computed<string>(() => {
     const field = this.currentStep();
     return field ? this.fieldDescription(field) : '';
-  }
-
-  protected guideSection(): TourDialogSection | null {
-    return this.currentSection();
-  }
+  });
 
   protected next(): void {
     if (this.model().loading || this.model().loadError) return;
@@ -178,36 +181,37 @@ export class TourDialogComponent implements OnInit, OnDestroy {
     this.goToStep(this.step() - 1);
   }
 
-  protected previousItems(): AppMenuItem[] {
+  protected readonly previousItems = computed<AppMenuItem[]>(() => {
     return [{
       id: 'previous', kind: 'action', layout: 'action', icon: 'arrow_back', label: this.model().labels.back,
       ariaLabel: this.model().labels.back, palette: 'blue', disabled: this.step() <= 0
     }];
-  }
+  });
 
-  protected nextItems(): AppMenuItem[] {
+  protected readonly nextItems = computed<AppMenuItem[]>(() => {
     const lastStep = this.step() >= this.steps().length - 1;
     return [{
       id: 'next', kind: 'action', layout: 'action', icon: lastStep ? 'done' : 'arrow_forward',
       label: lastStep ? this.model().labels.done : this.model().labels.next, ariaLabel: lastStep ? this.model().labels.done : this.model().labels.next, palette: 'blue'
     }];
-  }
+  });
 
   protected onNavigationSelect(event: AppMenuItemSelectEvent): void {
     if (event.id === 'previous') this.previous();
     else if (event.id === 'next') this.next();
   }
 
-  protected stepPickerTrigger(): AppMenuTrigger {
+  protected readonly stepPickerTrigger = computed<AppMenuTrigger>(() => {
     const field = this.currentStep();
     return {
       id: 'guide-step-picker', icon: 'format_list_numbered',
       label: field ? this.fieldLabel(field) : this.model().labels.heading,
       ariaLabel: this.model().labels.heading, layout: 'pill', palette: 'violet'
     };
-  }
+  });
 
-  protected stepPickerModel(): AppMenuModel<string, { stepId: string }> {
+  protected readonly stepPickerModel = computed<AppMenuModel<string, { stepId: string }>>(() => {
+    const stepId = this.currentStep()?.id;
     const grouped = new Map<string, TourDialogStep[]>();
     for (const field of this.steps()) {
       const fields = grouped.get(field.group) ?? [];
@@ -226,13 +230,13 @@ export class TourDialogComponent implements OnInit, OnDestroy {
           label: this.fieldLabel(field),
           description: this.fieldDescription(field),
           icon: this.groupIcon(id),
-          checked: this.currentStep()?.id === field.id,
+          checked: stepId === field.id,
           closeOnSelect: true,
           context: { stepId: field.id }
         }))
       }))
     };
-  }
+  });
 
   protected onStepSelect(event: AppMenuItemSelectEvent<string, { stepId: string }>): void {
     const stepIndex = this.steps().findIndex(field => field.id === event.context?.stepId);
@@ -306,18 +310,18 @@ export class TourDialogComponent implements OnInit, OnDestroy {
     return field.description;
   }
 
-  private currentSection(): TourDialogSection | null {
+  protected readonly currentSection = computed<TourDialogSection | null>(() => {
     const stepId = this.currentStep()?.id;
     if (!stepId) return null;
     return this.model().content?.sections.find(section => section.guideStepId === stepId) ?? null;
-  }
+  });
 
   private readonly onSurfaceClick = (event: MouseEvent): void => {
     const clicked = event.target instanceof Element ? event.target : null;
     const ignored = this.options().ignoreClickSelector;
     if (!clicked || clicked.closest('app-tour-dialog') || this.actingFromGuide
       || (ignored && clicked.closest(ignored))) return;
-    if (!this.model().visible) {
+    if (!this.visible()) {
       this.actions().close();
       return;
     }
@@ -331,7 +335,7 @@ export class TourDialogComponent implements OnInit, OnDestroy {
   };
 
   private readonly onEscape = (event: KeyboardEvent): void => {
-    if (event.key !== 'Escape' || !this.model().visible) return;
+    if (event.key !== 'Escape' || !this.visible()) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     this.actions().close();
@@ -443,7 +447,7 @@ export class TourDialogComponent implements OnInit, OnDestroy {
       Math.max(...rects.map(r => r.right)) - Math.min(...rects.map(r => r.left)),
       Math.max(...rects.map(r => r.bottom)) - Math.min(...rects.map(r => r.top))
     );
-    this.compactCard.set(Boolean(target.menuPanel) || (window.innerWidth <= 760 && window.innerHeight <= 600));
+    this.compactCard.set(Boolean(target.menuPanel) || (isMobileViewport() && window.innerHeight <= 600));
     const pad = 5;
     const left = Math.max(0, rect.left - pad);
     const top = Math.max(0, rect.top - pad);
@@ -463,7 +467,7 @@ export class TourDialogComponent implements OnInit, OnDestroy {
     const cardRect = card?.getBoundingClientRect();
     this.measuredCardWidth = cardRect?.width ?? 0;
     this.measuredCardHeight = cardRect?.height ?? 0;
-    const cardHeight = Math.min(cardRect?.height || (this.compactCard() && window.innerWidth <= 760 ? 204 : 248), window.innerHeight - 24);
+    const cardHeight = Math.min(cardRect?.height || (this.compactCard() && isMobileViewport() ? 204 : 248), window.innerHeight - 24);
     const placement = this.placeCard(rect, panelRect, cardWidth, cardHeight);
     const nextFrame: GuideFrame = { targets, shades: this.shadeRects(targets), left, top, width, height, cardLeft: Math.max(12, Math.min(placement.left, window.innerWidth - cardWidth - 12)), cardTop: Math.max(12, Math.min(placement.top, window.innerHeight - cardHeight - 12)), cardWidth };
     const previous = this.frame();
@@ -704,10 +708,10 @@ export class TourDialogComponent implements OnInit, OnDestroy {
   private menuPanel(menuId: string, root: HTMLElement, trigger = this.menuTrigger(menuId, root)): HTMLElement | null {
     if (!trigger) return null;
     const owner = trigger.closest<HTMLElement>('[data-guide-control], app-menu, app-menu-trigger, .ui-info-card__actions');
-    const ownPanel = owner?.querySelector<HTMLElement>('.app-menu__panel[role="menu"], .ui-info-card__menu');
+    const ownPanel = owner?.querySelector<HTMLElement>('.app-menu__panel[role="menu"]');
     if (ownPanel && this.isRendered(ownPanel)) return ownPanel;
     return trigger.getAttribute('aria-expanded') === 'true'
-      ? Array.from(root.querySelectorAll<HTMLElement>('app-menu-outlet .app-menu__panel[role="menu"], .ui-info-card__menu')).filter(panel => this.isRendered(panel)).at(-1) ?? null
+      ? Array.from(root.querySelectorAll<HTMLElement>('app-menu-outlet .app-menu__panel[role="menu"]')).filter(panel => this.isRendered(panel)).at(-1) ?? null
       : null;
   }
 

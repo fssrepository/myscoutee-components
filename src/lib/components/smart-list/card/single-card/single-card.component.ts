@@ -1,6 +1,5 @@
+import { isMobileViewport } from '@fssrepository/myscoutee-components/foundation';
 import { I18nPipe } from '@fssrepository/myscoutee-components/foundation';
-import { inject as injectImageUrls } from '@angular/core';
-import { UI_IMAGE_URLS } from '@fssrepository/myscoutee-components/core';
 import { CommonModule } from '@angular/common';
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
@@ -26,9 +25,7 @@ import { RateCardFrameDirective } from '../rate-card-frame.directive';
 })
 export class SingleCardComponent extends RateCardBase<SingleCardData> {
   protected readonly defaultBadgeLayout = 'floating';
-  private readonly imageUrls = injectImageUrls(UI_IMAGE_URLS);
   private static readonly IMAGE_PULSE_DURATION_MS = 500;
-  private static readonly MOBILE_VIEWPORT_MAX_WIDTH_PX = 760;
   private static readonly MOBILE_FULLSCREEN_ASPECT_RATIO = 9 / 16;
   private static readonly DESKTOP_FULLSCREEN_ASPECT_RATIO = 3 / 4;
   private static readonly activeIndexByRowId: Record<string, number> = {};
@@ -46,47 +43,30 @@ export class SingleCardComponent extends RateCardBase<SingleCardData> {
     super.ngOnDestroy();
   }
 
-  protected resolvedSlides(): readonly CardImageSlide[] {
-    return this.card?.slides ?? [];
+  protected slides: readonly CardImageSlide[] = [];
+  protected slide: CardImageSlide | null = null;
+  protected imageUrl = '';
+  protected contextMonogram = '';
+
+  protected override prepareCardView(): void {
+    this.slides = this.card?.slides ?? [];
+    this.contextMonogram = this.card?.contextBadge?.label.trim().slice(0, 3).toUpperCase() ?? '';
+    this.showSlide(this.activeIndex);
   }
 
-  protected contextBadgeLabel(badge: CardContextBadgeConfig): string {
-    return badge.label.trim().slice(0, 3).toUpperCase();
-  }
-
-  protected currentSlide(): CardImageSlide | null {
-    const slides = this.resolvedSlides();
-    if (slides.length === 0) {
-      return null;
-    }
-    return slides[this.clampedActiveIndex()] ?? slides[0] ?? null;
-  }
-
-  protected currentSlideImageUrl(): string {
-    return this.imageUrls.variantUrl(
-      this.currentSlide()?.imageUrl,
-      this.resolvedPresentation() === 'fullscreen' ? 'large' : 'medium'
-    );
-  }
-
-  protected clampedActiveIndex(): number {
-    const slides = this.resolvedSlides();
-    if (slides.length <= 1) {
-      return 0;
-    }
-    return Math.max(0, Math.min(this.activeIndex, slides.length - 1));
-  }
-
-  protected hasOverlay(slide: CardImageSlide | null): boolean {
-    return !!slide?.primaryLine && !!slide?.secondaryLine;
+  private showSlide(index: number): void {
+    const view = this.prepareSlide(this.slides, index);
+    this.activeIndex = view.activeIndex;
+    this.slide = view.slide;
+    this.imageUrl = view.imageUrl;
   }
 
   protected onSlideSelect(index: number, event: Event): void {
     event.stopPropagation();
-    if (!this.isInteractive()) {
+    if (!this.interactive) {
       return;
     }
-    this.activeIndex = this.clampIndex(index);
+    this.showSlide(index);
     if (this.card?.rowId) {
       SingleCardComponent.activeIndexByRowId[this.card.rowId] = this.activeIndex;
     }
@@ -115,19 +95,10 @@ export class SingleCardComponent extends RateCardBase<SingleCardData> {
     const rowId = this.card?.rowId ?? '';
     const storedIndex = rowId ? SingleCardComponent.activeIndexByRowId[rowId] : undefined;
     const initialIndex = storedIndex ?? this.card?.initialActiveIndex ?? 0;
-    this.activeIndex = this.clampIndex(initialIndex);
+    this.activeIndex = initialIndex;
     this.loading = false;
     this.transientBadgeBlink = false;
-    this.badgeMenuOpen = false;
     this.cdr.markForCheck();
-  }
-
-  private clampIndex(index: number): number {
-    const slides = this.resolvedSlides();
-    if (slides.length <= 1) {
-      return 0;
-    }
-    return Math.max(0, Math.min(index, slides.length - 1));
   }
 
   private startLoadingPulse(): void {
@@ -144,13 +115,8 @@ export class SingleCardComponent extends RateCardBase<SingleCardData> {
     }, SingleCardComponent.IMAGE_PULSE_DURATION_MS);
   }
 
-  private isCompactViewport(): boolean {
-    return typeof globalThis.innerWidth === 'number'
-      && globalThis.innerWidth <= SingleCardComponent.MOBILE_VIEWPORT_MAX_WIDTH_PX;
-  }
-
   protected override fullscreenDimensions(availableWidth: number, availableHeight: number): readonly [number, number] {
-    if (this.isCompactViewport()) {
+    if (isMobileViewport()) {
       return [availableWidth, availableWidth / SingleCardComponent.MOBILE_FULLSCREEN_ASPECT_RATIO];
     }
     const width = Math.min(availableWidth, availableHeight * SingleCardComponent.DESKTOP_FULLSCREEN_ASPECT_RATIO);

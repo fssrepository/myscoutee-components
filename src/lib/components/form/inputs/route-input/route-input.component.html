@@ -1,33 +1,36 @@
-<section class="route-input" [class.route-input--readonly]="locked()" [class.route-input--has-route]="hasRoute()">
+@let view = routeView();
+@let locked = view.locked;
+@let enabled = view.enabled;
+<section class="route-input" [class.route-input--readonly]="locked" [class.route-input--has-route]="routes.length > 0">
   <header class="route-input__head">
     <div class="route-input__title">
       <span class="route-input__title-text">
         <mat-icon>route</mat-icon>
-        <span>{{ panelTitle() }}</span>
+        <span>{{ view.title | i18n }}</span>
       </span>
-      @if (!locked()) {
-        <span class="route-input__subtitle">{{ panelSubtitle() }}</span>
+      @if (!locked) {
+        <span class="route-input__subtitle">{{ view.subtitle | i18n }}</span>
       }
     </div>
     <button
       type="button"
       class="route-input__toggle"
-      [class.is-on]="routeEnabled()"
-      [disabled]="locked() || saving"
-      [attr.aria-pressed]="routeEnabled()"
+      [class.is-on]="enabled"
+      [disabled]="locked || saving"
+      [attr.aria-pressed]="enabled"
       (click)="toggleRouteEnabled($event)"
     >
-      <mat-icon>{{ routeEnabled() ? 'toggle_on' : 'toggle_off' }}</mat-icon>
-      <span>{{ toggleLabel() }}</span>
+      <mat-icon>{{ enabled ? 'toggle_on' : 'toggle_off' }}</mat-icon>
+      <span>{{ (enabled ? 'on' : 'off') | i18n }}</span>
     </button>
   </header>
 
   <div class="route-input__body">
-    @if (!locked()) {
+    @if (!locked) {
       <div class="route-input__summary-actions">
         <button type="button" class="route-input__open-btn" (click)="openRoutePopup($event)">
           <mat-icon>tune</mat-icon>
-          <span>{{ openRouteLabel() }}</span>
+          <span>{{ view.openLabel | i18n }}</span>
         </button>
       </div>
     }
@@ -35,22 +38,22 @@
     <div class="route-input__summary">
       <section class="route-input__summary-block">
         <div class="route-input__summary-head">
-          <span class="route-input__summary-label">{{ summaryLabel() }}</span>
-          @if (routeEnabled() && hasRoute()) {
+          <span class="route-input__summary-label">{{ 'summary' | i18n }}</span>
+          @if (view.showStops) {
             <button
               type="button"
               class="route-input__map-btn"
               (click)="openRouteMap($event)"
-              [attr.aria-label]="mapAriaLabel()"
+              [attr.aria-label]="view.mapAriaLabel | i18n"
             >
               <mat-icon>map</mat-icon>
-              <span>{{ mapLabel() }}</span>
+              <span>{{ 'map' | i18n }}</span>
             </button>
           }
         </div>
-        @if (routeEnabled() && hasRoute()) {
-          <div class="route-input__route-strip" [attr.aria-label]="routeCountLabel()">
-            @for (stop of visibleRoutes(); track $index; let last = $last) {
+        @if (view.showStops) {
+          <div class="route-input__route-strip" [attr.aria-label]="view.stopCount">
+            @for (stop of routes; track $index; let last = $last) {
               <span class="route-input__route-stop">{{ stop }}</span>
               @if (!last) {
                 <mat-icon class="route-input__route-arrow">arrow_forward</mat-icon>
@@ -58,7 +61,7 @@
             }
           </div>
         } @else {
-          <p class="route-input__summary-note">{{ emptyRouteLabel() }}</p>
+          <p class="route-input__summary-note">{{ view.emptyLabel | i18n }}</p>
         }
       </section>
     </div>

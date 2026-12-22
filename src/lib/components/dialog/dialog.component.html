@@ -1,5 +1,5 @@
-@if (contentConfig()) {
-  <ng-container *ngComponentOutlet="renderer(); inputs: contentInputs()"></ng-container>
-} @else {
-  <app-confirmation-dialog [useStore]="useStore" [dialog]="confirmationConfig()" [zIndex]="zIndex"></app-confirmation-dialog>
+@if (contentInputs; as inputs) {
+  <ng-container *ngComponentOutlet="renderer(); inputs: inputs"></ng-container>
+} @else if (dialog !== null) {
+  <app-confirmation-dialog [dialog]="confirmationConfig" [zIndex]="zIndex"></app-confirmation-dialog>
 }

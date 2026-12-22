@@ -1,4 +1,4 @@
-@if (resolvedPresentation() === 'fullscreen') {
+@if (presentation === 'fullscreen') {
   <div #fullscreenShell class="activities-rates-fullscreen">
     <article [appRateCardFrame]="card" [fullscreenWidth]="fullscreenCardWidth" [fullscreenHeight]="fullscreenCardHeight">
       <ng-container *ngTemplateOutlet="cardBody"></ng-container>
@@ -13,70 +13,70 @@
 <ng-template #cardBody>
   <div
     class="activities-rate-profile-stack"
-    [class.activities-rate-profile-stack-pair-inline]="resolvedPresentation() === 'list'"
-    [class.activities-rate-profile-stack-pair-fullscreen]="resolvedPresentation() === 'fullscreen'"
+    [class.activities-rate-profile-stack-pair-inline]="presentation === 'list'"
+    [class.activities-rate-profile-stack-pair-fullscreen]="presentation === 'fullscreen'"
     [class.is-resizing]="isResizing"
-    [ngClass]="resolvedStackClasses()"
+    [ngClass]="card?.stackClasses"
     >
     <div
       #splitContainer
       class="activities-rate-pair-inline-grid"
       data-guide-repeat-scope
-      [class.activities-rate-pair-fullscreen-grid]="resolvedPresentation() === 'fullscreen'"
-      [style.--pair-split-percent]="resolvedSplitCssValue()"
+      [class.activities-rate-pair-fullscreen-grid]="presentation === 'fullscreen'"
+      [style.--pair-split-percent]="splitCss"
       >
-      @for (slot of resolvedSlots(); track trackBySlot($index, slot); let slotIndex = $index) {
+      @for (slot of slots; track slot.key; let slotIndex = $index) {
         <div
           class="activities-rate-pair-inline-card activities-rate-pair-inline-layer"
           [class.activities-rate-pair-inline-card-start]="slotIndex === 0"
           [class.activities-rate-pair-inline-card-end]="slotIndex === 1"
           [class.activities-rate-pair-inline-card-woman]="slot.tone === 'woman'"
           [class.activities-rate-pair-inline-card-man]="slot.tone === 'man'"
-          [class.is-pane-loading]="isLoading(slot)"
-          [class.is-collapsed]="isSlotCollapsed(slot, slotIndex)"
-          [appLazyBgImage]="currentSlideImageUrl(slot)"
+          [class.is-pane-loading]="loadingByKey[slot.key]"
+          [class.is-collapsed]="splitEnabled && (slotIndex === 0 ? splitPercent <= 0.1 : slotIndex === 1 ? splitPercent >= 99.9 : slot.collapsed)"
+          [appLazyBgImage]="slot.imageUrl"
           [appLazyImageEnabled]="imagesEnabled"
           >
           @if (slot.slides.length > 1) {
             <div class="image-stack-indicators activities-rate-profile-indicators activities-rate-pair-inline-indicators">
-              @if (isInteractive()) {
-                @for (slide of slot.slides; track trackBySlide($index, slide); let imageIndex = $index) {
+              @if (interactive) {
+                @for (slide of slot.slides; track $index + ':' + slide.imageUrl; let imageIndex = $index) {
                   <button
                     type="button"
                     class="image-stack-line"
-                    [class.active]="imageIndex === activeIndex(slot)"
+                    [class.active]="imageIndex === slot.activeIndex"
                     (click)="onSlotSelect(slot, imageIndex, $event)"
-                    [attr.aria-label]="'Select ' + slot.label.toLowerCase() + ' profile image'"
+                    [attr.aria-label]="slot.imageLabel"
                   ></button>
                 }
               } @else {
-                @for (slide of slot.slides; track trackBySlide($index, slide); let imageIndex = $index) {
+                @for (slide of slot.slides; track $index + ':' + slide.imageUrl; let imageIndex = $index) {
                   <span
                     class="image-stack-line"
-                    [class.active]="imageIndex === activeIndex(slot)"
+                    [class.active]="imageIndex === slot.activeIndex"
                   ></span>
                 }
               }
             </div>
           }
-          @if (currentSlideImageUrl(slot)) {
+          @if (slot.imageUrl) {
             <span class="activities-rate-image-loader" aria-hidden="true">
               <app-indicator kind="spinner-ring"></app-indicator>
             </span>
           }
           <div class="activities-rate-pair-inline-overlay">
-            <p class="activities-rate-profile-line activities-rate-profile-line-primary">{{ currentSlide(slot)?.primaryLine }}</p>
-            <p class="activities-rate-profile-line activities-rate-profile-line-secondary">{{ currentSlide(slot)?.secondaryLine }}</p>
+            <p class="activities-rate-profile-line activities-rate-profile-line-primary">{{ slot.slide?.primaryLine }}</p>
+            <p class="activities-rate-profile-line activities-rate-profile-line-secondary">{{ slot.slide?.secondaryLine }}</p>
           </div>
-          @if (isInteractive() && slot.slides.length > 1) {
+          @if (interactive && slot.slides.length > 1) {
             <div class="image-stack-hit-area activities-rate-profile-hit-area activities-rate-pair-inline-hit-area">
-              @for (slide of slot.slides; track trackBySlide($index, slide); let imageIndex = $index) {
+              @for (slide of slot.slides; track $index + ':' + slide.imageUrl; let imageIndex = $index) {
                 <button
                   type="button"
                   class="image-stack-hit-segment"
-                  [attr.data-guide-field]="isImageSwitchButtonTarget(imageIndex) ? 'pair-images' : null"
+                  [attr.data-guide-field]="imageIndex === 0 && guideImageSwitch ? 'pair-images' : null"
                   (click)="onSlotSelect(slot, imageIndex, $event)"
-                  [attr.aria-label]="'Select ' + slot.label.toLowerCase() + ' profile image'"
+                  [attr.aria-label]="slot.imageLabel"
                 ></button>
               }
             </div>
@@ -86,16 +86,16 @@
               {{ statusBadge }}
             </span>
           }
-          @if (!currentSlide(slot)?.imageUrl) {
+          @if (!slot.slide?.imageUrl) {
             <span class="card-image-placeholder">
-              {{ currentSlide(slot)?.placeholderLabel }}
+              {{ slot.slide?.placeholderLabel }}
             </span>
           }
           @if (slot.profileView; as profileView) {
             <button
               type="button"
               class="shared-card-profile-view-btn"
-              [attr.data-guide-field]="isInteractive() ? 'pair-profiles' : null"
+              [attr.data-guide-field]="interactive ? 'pair-profiles' : null"
               (click)="onProfileClick(profileView, $event)"
               [attr.aria-label]="'View ' + (profileView.label || slot.label + ' profile')"
               >
@@ -105,10 +105,10 @@
         </div>
       }
 
-      @if (resolvedPresentation() === 'fullscreen') {
+      @if (presentation === 'fullscreen') {
         <span class="activities-rates-pair-fullscreen-divider" aria-hidden="true"></span>
       }
-      @if (isSplitHandleVisible()) {
+      @if (splitEnabled && showSplitHandle) {
         <button
           type="button"
           class="activities-rates-pair-fullscreen-resize-handle"
@@ -125,12 +125,14 @@
     </div>
 
     @if (card?.badge; as cardBadge) {
-      @if (isBadgeInteractive()) {
+      @if (badgeInteractive) {
         <button
           type="button"
           class="activities-rate-score-badge"
           [attr.data-guide-field]="cardBadge.disabled ? 'pair-score-received' : 'score'"
-          [ngClass]="badgeClassList(cardBadge, true)"
+          #badgeButton [class]="badgeClasses"
+          [class.is-active]="cardBadge.active || activeMenu()?.triggerElement === badgeButton"
+          [class.is-blink]="cardBadge.blink || transientBadgeBlink"
           [disabled]="cardBadge.disabled"
           [attr.aria-label]="cardBadge.ariaLabel"
           (pointerdown)="onBadgePointerDown($event)"
@@ -148,7 +150,9 @@
         <span
           class="activities-rate-score-badge"
           [attr.data-guide-field]="cardBadge.disabled ? 'pair-score-received' : 'pair-score-summary'"
-          [ngClass]="badgeClassList(cardBadge, false)"
+          [class]="badgeClasses"
+          [class.is-active]="cardBadge.active"
+          [class.is-blink]="cardBadge.blink || transientBadgeBlink"
           [attr.aria-label]="cardBadge.ariaLabel"
           >
           <mat-icon>star</mat-icon>

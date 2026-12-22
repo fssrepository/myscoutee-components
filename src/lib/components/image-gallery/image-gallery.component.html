@@ -1,9 +1,7 @@
 <app-image-carousel
-  [slotCount]="1" [compact]="true" [autoSize]="true" slotImageVariant="medium"
-  [disabled]="readOnly" [expandable]="true" [ariaLabel]="title"
-  [galleryImageCount]="images.length"
-  [galleryCapacity]="slotCount"
+  presentation="cover" [slotCount]="slotCount" slotImageVariant="medium"
+  [disabled]="readOnly" [ariaLabel]="title"
   [uploadOwnerId]="uploadOwnerId" [uploadEntityId]="uploadEntityId"
-  [ngModel]="coverImages" (ngModelChange)="updateCover($event)"
+  [ngModel]="images" (ngModelChange)="imagesChange.emit($event)"
   (expand)="openGallery()"
 ></app-image-carousel>

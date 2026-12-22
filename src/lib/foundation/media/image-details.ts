@@ -1,6 +1,7 @@
 import { InjectionToken } from '@angular/core';
 import type { AppMenuItem } from '../../components/menu/menu.types';
 
+export type ImageCarouselPresentation = 'slots' | 'compact' | 'cover' | 'editor' | 'slideshow';
 export interface ImageDetails { location: string; caption: string; [key: string]: unknown; }
 export interface ImageDetailsConfig { [key: string]: unknown; }
 export type ImageDetailsMap = Record<string, ImageDetails>;

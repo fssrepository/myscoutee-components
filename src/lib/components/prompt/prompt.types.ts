@@ -8,12 +8,12 @@ export interface PromptImageIcon {
 }
 
 export interface PromptMaterialIcon {
-  kind?: 'material';
+  kind: 'material';
   name: string;
   ariaLabel?: string | null;
 }
 
-export type PromptIcon = string | PromptImageIcon | PromptMaterialIcon;
+export type PromptIcon = PromptImageIcon | PromptMaterialIcon;
 
 export interface PromptAction {
   label: string;
@@ -24,7 +24,6 @@ export interface PromptAction {
 }
 
 export interface PromptModel {
-  visible?: boolean;
   title?: string | null;
   description?: string | null;
   ariaLabel?: string | null;

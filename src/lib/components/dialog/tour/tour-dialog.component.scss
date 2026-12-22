@@ -1,3 +1,4 @@
+@use '../../../../../styles/viewport' as ui;
 @use '../../../../../styles/popup-close-button' as popupClose;
 
 :host { display: contents; }
@@ -37,7 +38,7 @@
 .explanation-guide-overlay__body { flex: 1 1 auto; min-height: 0; overflow-y: auto; font-size: 14px; line-height: 1.45; }
 :host ::ng-deep .explanation-guide-overlay__body p { margin: 0; }
 @keyframes explanation-guide-overlay-pulse { 0%, 100% { opacity: 0; } 50% { opacity: 1; } }
-@media (max-width: 760px) {
+@include ui.mobile {
   .explanation-guide-overlay__card--compact { min-height: min(204px, calc(100dvh - 24px)); padding: 10px 12px; }
   .explanation-guide-overlay__card--compact h3 { min-height: 1.22em; max-height: 2.44em; margin: 5px 0 3px; font-size: 15px; }
   .explanation-guide-overlay__card--compact p { font-size: 12px; line-height: 1.35; }

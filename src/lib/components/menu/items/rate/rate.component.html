@@ -6,7 +6,7 @@
   [class.rate--blink]="resolvedAnimation === 'blink'"
   [class.rate--readonly]="resolvedReadonly"
   [class.rate--states]="config?.stateColors?.length"
-  [ngStyle]="sliderStyle(displayValue)"
+  [ngStyle]="mainSlider.style"
   >
   @if (resolvedLabel) {
     <div class="rate__head">
@@ -48,7 +48,7 @@
   <app-popup [model]="detailModel" (close)="detailModel = null">
     <div class="rate__criteria" data-guide-field="rating-criteria">
       @for (criterion of criteria; track criterion.id; let index = $index) {
-        <div class="rate" [ngStyle]="sliderStyle(criterionValues[index])">
+        <div class="rate" [ngStyle]="criterionSliders[index].style">
           <div class="rate__head">
             <span class="rate__label">{{ criterion.label | i18n }}</span>
             <span class="rate__value">{{ criterionValues[index] | number:'1.0-0' }}</span>
@@ -64,7 +64,7 @@
 <ng-template #slider let-score let-label="label" let-criterionIndex="criterionIndex">
   <div class="rate__slider-shell">
     <div class="rate__track" aria-hidden="true">
-      <span class="rate__track-fill" [style.width.%]="percent(score)"></span>
+      <span class="rate__track-fill" [style.width.%]="criterionIndex === undefined ? mainSlider.percent : criterionSliders[criterionIndex].percent"></span>
     </div>
     <input
       type="range"

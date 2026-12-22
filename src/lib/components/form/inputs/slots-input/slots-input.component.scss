@@ -1,3 +1,5 @@
+@use '../../../../../../styles/viewport' as ui;
+
 :host {
   display: block;
   grid-column: 1 / -1;
@@ -172,7 +174,7 @@
   min-height: 0;
 }
 
-@media (max-width: 760px) {
+@include ui.mobile {
   .event-slots-panel-head {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas:

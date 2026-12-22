@@ -1,4 +1,3 @@
-import { UI_TRANSLATIONS } from '@fssrepository/myscoutee-components/foundation';
 import { GUIDE_CONTEXT } from '../dialog/tour/tour-context';
 import { CommonModule } from '@angular/common';
 import {
@@ -13,6 +12,7 @@ import {
   Injector,
   OnDestroy,
   OnChanges,
+  SimpleChanges,
   OnInit,
   Output,
   ViewEncapsulation,
@@ -25,7 +25,7 @@ import { OverlayNavigationStore } from '../../stores/overlay/overlay-navigation.
 import type { DateInputValue } from '@fssrepository/myscoutee-components/date';
 import type { FormFlowControlContext } from '../../foundation/forms/form-flow-controls';
 import { FormFlowControlDirective } from '../form/flow/form-flow-control.directive';
-import { AppMenuComponent, type AppMenuItemSelectEvent } from '../menu/index';
+import { AppMenuComponent, appMenuCounterConfig, resolveAppMenu, type AppMenuItemSelectEvent } from '../menu/index';
 import type {
   PopupAction,
   PopupActionEvent,
@@ -37,6 +37,16 @@ import type {
   PopupModel
 } from './popup.types';
 
+interface PopupControlView<TContext> {
+  control: PopupControl<TContext>;
+  counter?: string;
+  liveCounter?: () => number | string | null | undefined;
+  menu?: ReturnType<typeof resolveAppMenu<string, TContext>> & {
+    select: (event: AppMenuItemSelectEvent<string, TContext>) => void;
+  };
+  date?: FormFlowControlContext;
+}
+
 @Component({
   selector: 'app-popup',
   standalone: true,
@@ -47,7 +57,9 @@ import type {
   changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class PopupComponent<TContext = unknown> implements OnInit, OnChanges, OnDestroy, AfterViewInit {
-  private readonly i18n = inject(UI_TRANSLATIONS);
+  protected headerControls: PopupControlView<TContext>[] = [];
+  protected toolbarStartControls: PopupControlView<TContext>[] = [];
+  protected toolbarEndControls: PopupControlView<TContext>[] = [];
   protected readonly dateControlInjector = inject(Injector);
 
   @ViewChild('surface') private surface?: ElementRef<HTMLElement>;
@@ -74,12 +86,78 @@ export class PopupComponent<TContext = unknown> implements OnInit, OnChanges, On
   @Output() readonly action = new EventEmitter<PopupActionEvent>();
   @Output() readonly dateInputChange = new EventEmitter<PopupDateInputChangeEvent<TContext>>();
 
+  protected popupModel: PopupModel<TContext> = {};
+  protected anchorStyle: Record<string, string> | null = null;
+  protected panelClasses = '';
+  protected headerClasses = '';
+  protected bodyClass = '';
+  protected backdropClass = '';
+  protected headerActions: PopupControlView<TContext>[] = [];
+  protected hasHeaderBadge = false;
+  protected hasHeader = false;
+  protected ariaLabel = '';
+  protected closeLabel = '';
+  protected closeOnBackdrop = true;
+  protected showClose = true;
+  protected effectiveZIndex = 2300;
+
   ngOnInit(): void {
+    this.preparePopup();
+  }
+
+  ngOnChanges(changes: SimpleChanges): void {
+    if (!this.panelClasses) return;
+    if (changes['model']) this.preparePopup();
+    else this.syncPresence();
+  }
+
+  private preparePopup(): void {
+    const model = this.popupModel = this.model ?? {};
+    this.panelClasses = `ui-popup__panel--${model.size ?? 'default'} ui-popup__panel--height-${model.height ?? 'auto'}`;
+    this.headerClasses = [
+      `ui-popup__header--${model.headerTone ?? 'default'}`,
+      `ui-popup__header--layout-${model.headerLayout ?? 'default'}`,
+      `ui-popup__header--palette-${model.headerPalette ?? 'default'}`,
+      `ui-popup__header--title-${model.headerTitleTone ?? 'palette'}`
+    ].join(' ');
+    this.bodyClass = `ui-popup__body--${model.bodyLayout ?? 'default'}`;
+    this.backdropClass = `ui-popup__backdrop--${model.backdropTone ?? 'default'}`;
+    this.anchorStyle = this.resolveAnchorStyle();
+    this.ariaLabel = model.ariaLabel?.trim() || model.title?.trim() || 'Popup';
+    this.closeLabel = model.closeAriaLabel?.trim() || 'close';
+    this.showClose = model.showClose !== false;
+    this.closeOnBackdrop = model.closeOnBackdrop !== false;
+    this.headerActions = model.headerActions?.map(action => this.prepareControl(action)) ?? [];
+    this.headerControls = model.headerControls?.map(control => this.prepareControl(control)) ?? [];
+    this.hasHeaderBadge = !!model.headerBadge?.trim();
+    this.hasHeader = model.showHeader !== false && (
+      this.showClose || this.hasHeaderBadge || !!this.headerControls.length || !!this.headerActions.length
+      || !!model.title?.trim() || !!model.subtitle?.trim() || !!model.secondarySubtitle?.trim()
+      || !!model.headerLabel?.trim() || !!model.headerTitleBadge?.trim()
+    );
+    this.toolbarStartControls = [];
+    this.toolbarEndControls = [];
+    for (const control of model.toolbarControls ?? []) {
+      const target = control.align === 'end' ? this.toolbarEndControls : this.toolbarStartControls;
+      target.push(this.prepareControl(control));
+    }
     this.syncPresence();
   }
 
-  ngOnChanges(): void {
-    this.syncPresence();
+  private prepareControl(control: PopupControl<TContext>): PopupControlView<TContext> {
+    if ('kind' in control) {
+      if (control.kind === 'menu') {
+        return { control, menu: {
+          ...resolveAppMenu(control, control.menuKind),
+          select: event => this.selectMenuItem(control, event)
+        } };
+      }
+      if (control.kind === 'date-input') return { control, date: this.dateControlContext(control) };
+    }
+    const counter = appMenuCounterConfig(control.counter)?.value;
+    return typeof counter === 'function'
+      ? { control, liveCounter: counter }
+      : { control, counter: this.counterText(counter) };
   }
 
   private syncPresence(): void {
@@ -98,6 +176,9 @@ export class PopupComponent<TContext = unknown> implements OnInit, OnChanges, On
     } else if (!this.active) {
       this.clearPresence();
     }
+    const zIndex = Number(this.zIndex);
+    this.effectiveZIndex = Number.isFinite(zIndex) && zIndex > 0
+      ? Math.max(Math.trunc(zIndex), this.registeredZIndex) : this.registeredZIndex;
   }
 
   ngAfterViewInit(): void {
@@ -110,10 +191,13 @@ export class PopupComponent<TContext = unknown> implements OnInit, OnChanges, On
 
   @HostListener('window:resize')
   protected onResize(): void {
-    if (this.popupModel.anchorRect) this.emitClose(new Event('resize'));
+    if (this.popupModel.anchorRect) {
+      this.anchorStyle = this.resolveAnchorStyle();
+      this.emitClose(new Event('resize'));
+    }
   }
 
-  protected get anchorStyle(): Record<string, string> | null {
+  private resolveAnchorStyle(): Record<string, string> | null {
     const anchor = this.popupModel.anchorRect;
     if (!anchor || typeof window === 'undefined') return null;
     const width = Math.min(anchor.width, window.innerWidth);
@@ -143,98 +227,6 @@ export class PopupComponent<TContext = unknown> implements OnInit, OnChanges, On
     }
   }
 
-  protected get popupModel(): PopupModel<TContext> {
-    return this.model ?? {};
-  }
-
-  protected get effectiveZIndex(): number {
-    const configuredZIndex = Number(this.zIndex);
-    return Number.isFinite(configuredZIndex) && configuredZIndex > 0
-      ? Math.max(Math.trunc(configuredZIndex), this.registeredZIndex)
-      : this.registeredZIndex;
-  }
-
-  protected get ariaLabel(): string {
-    return this.popupModel.ariaLabel?.trim()
-      || this.popupModel.title?.trim()
-      || 'Popup';
-  }
-
-  protected get closeAriaLabel(): string {
-    return this.popupModel.closeAriaLabel?.trim() || this.i18n.translate('close');
-  }
-
-  protected get closeOnBackdrop(): boolean {
-    return this.popupModel.closeOnBackdrop !== false;
-  }
-
-  protected get showClose(): boolean {
-    return this.popupModel.showClose !== false;
-  }
-
-  protected get showHeader(): boolean {
-    return this.popupModel.showHeader !== false;
-  }
-
-  protected get hasHeader(): boolean {
-    return this.showHeader
-      && (
-        Boolean(this.popupModel.title?.trim())
-        || Boolean(this.popupModel.subtitle?.trim())
-        || Boolean(this.popupModel.secondarySubtitle?.trim())
-        || Boolean(this.popupModel.headerLabel?.trim())
-        || Boolean(this.popupModel.headerBadge?.trim())
-        || Boolean(this.popupModel.headerTitleBadge?.trim())
-        || this.hasHeaderControls
-        || this.hasHeaderActions
-        || this.showClose
-      );
-  }
-
-  protected get headerControls(): readonly PopupControl<TContext>[] {
-    return this.popupModel.headerControls ?? [];
-  }
-
-  protected get headerActions(): readonly PopupAction[] {
-    return this.popupModel.headerActions ?? [];
-  }
-
-  protected get toolbarControls(): readonly PopupControl<TContext>[] {
-    return this.popupModel.toolbarControls ?? [];
-  }
-
-  protected get toolbarStartControls(): readonly PopupControl<TContext>[] {
-    return this.toolbarControls.filter(control => control.align !== 'end');
-  }
-
-  protected get toolbarEndControls(): readonly PopupControl<TContext>[] {
-    return this.toolbarControls.filter(control => control.align === 'end');
-  }
-
-  protected get hasToolbar(): boolean {
-    return this.toolbarControls.length > 0;
-  }
-
-  protected get hasToolbarStartControls(): boolean {
-    return this.toolbarStartControls.length > 0;
-  }
-
-  protected get hasToolbarEndControls(): boolean {
-    return this.toolbarEndControls.length > 0;
-  }
-
-  protected get hasHeaderControls(): boolean {
-    return this.headerControls.length > 0;
-  }
-
-  protected get hasHeaderActions(): boolean {
-    return this.headerActions.length > 0;
-  }
-
-  protected get hasHeaderBadge(): boolean {
-    return Boolean(this.popupModel.headerBadge?.trim());
-  }
-
   protected onBackdropClick(event: MouseEvent): void {
     if (!this.closeOnBackdrop) {
       return;
@@ -253,63 +245,10 @@ export class PopupComponent<TContext = unknown> implements OnInit, OnChanges, On
     }
   }
 
-  protected isMenuControl(control: PopupControl<TContext>): control is PopupMenuControl<TContext> {
-    return 'kind' in control && control.kind === 'menu';
-  }
-
-  protected isDateInputControl(control: PopupControl<TContext>): control is PopupDateInputControl<TContext> {
-    return 'kind' in control && control.kind === 'date-input';
-  }
-
-  protected actionPaletteClass(action: PopupAction): string {
-    return `ui-popup__action--${action.palette ?? 'default'}`;
-  }
-
-  protected actionCounterValue(action: PopupAction): string {
-    const source = action.counter;
-    if (source === null || source === undefined) {
-      return '';
-    }
-    const value = typeof source === 'object' && 'value' in source
-      ? source.value
-      : source;
-    const resolved = typeof value === 'function'
-      ? value()
-      : value;
-    const normalized = `${resolved ?? ''}`.trim();
+  protected counterText(value: PopupControlView<TContext>['liveCounter'] | number | string | null): string {
+    const resolved = typeof value === 'function' ? value() : value;
+    const normalized = String(resolved ?? '').trim();
     return normalized === '0' ? '' : normalized;
-  }
-
-  protected panelSizeClass(): string {
-    return `ui-popup__panel--${this.popupModel.size ?? 'default'}`;
-  }
-
-  protected panelHeightClass(): string {
-    return `ui-popup__panel--height-${this.popupModel.height ?? 'auto'}`;
-  }
-
-  protected headerToneClass(): string {
-    return `ui-popup__header--${this.popupModel.headerTone ?? 'default'}`;
-  }
-
-  protected headerLayoutClass(): string {
-    return `ui-popup__header--layout-${this.popupModel.headerLayout ?? 'default'}`;
-  }
-
-  protected headerPaletteClass(): string {
-    return `ui-popup__header--palette-${this.popupModel.headerPalette ?? 'default'}`;
-  }
-
-  protected headerTitleToneClass(): string {
-    return `ui-popup__header--title-${this.popupModel.headerTitleTone ?? 'palette'}`;
-  }
-
-  protected bodyLayoutClass(): string {
-    return `ui-popup__body--${this.popupModel.bodyLayout ?? 'default'}`;
-  }
-
-  protected backdropToneClass(): string {
-    return `ui-popup__backdrop--${this.popupModel.backdropTone ?? 'default'}`;
   }
 
   protected emitClose(event: Event): void {
@@ -332,7 +271,7 @@ export class PopupComponent<TContext = unknown> implements OnInit, OnChanges, On
     this.dateInputChange.emit(event);
   }
 
-  protected dateControlContext(control: PopupDateInputControl<TContext>): FormFlowControlContext {
+  private dateControlContext(control: PopupDateInputControl<TContext>): FormFlowControlContext {
     return {
       control: { id: control.id, kind: 'date-input', config: { model: control.model } },
       value: control.value,

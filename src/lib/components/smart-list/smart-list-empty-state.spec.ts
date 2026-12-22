@@ -35,6 +35,117 @@ describe('SmartList existing empty states', () => {
     return fixture;
   }
 
+  it('reuses the fullscreen stack and pagination dots between cursor, image and source changes', () => {
+    const selectMode = signal(false);
+    const list = render({selectMode}).componentInstance;
+    const items = ['one', 'two', 'three', 'four'];
+    list.replaceVisibleItems(items, { total: 4 });
+    const first = list['fullscreenCards'](true)!;
+    const dots = list['horizontalDots']()!;
+    for (let i = 0; i < 10; i++) {
+      expect(list['fullscreenCards'](true)).toBe(first);
+      expect(list['horizontalDots']()).toBe(dots);
+    }
+    expect(first.current).toMatchObject({ $implicit: 'one', presentation: 'fullscreen', imagesEnabled: true });
+    expect(first.next).toMatchObject({ $implicit: 'two', renderState: 'default', imagesEnabled: false });
+    expect(first.third?.$implicit).toBe('three');
+    expect(list['fullscreenCards'](false)?.current.imagesEnabled).toBe(false);
+    selectMode.set(true);
+    expect(list['fullscreenCards'](true)?.current.selectMode).toBe(true);
+    list.replaceVisibleItems(['new'], { total: 1 });
+    expect(list['fullscreenCards'](true)?.current.$implicit).toBe('new');
+    expect(list['fullscreenCards'](true)?.next).toBeNull();
+    expect(list['horizontalDots']()).toBeNull();
+  });
+
+  it('prepares list contexts once and refreshes the live mode, cursor, selection callback and source row', () => {
+    const selectMode = signal(false);
+    const fixture = render({selectMode, trackBy: (_index, row) => (row as { id: string }).id});
+    const list = fixture.componentInstance;
+    const items = Array.from({length: 150}, (_, i) => ({ id: 'key-' + i, value: i }));
+    list.replaceVisibleItems(items, { nextCursor: 'second', total: 240 });
+    const first = list['listRows'](true);
+    expect(first[0]).toHaveLength(150);
+    const row = first[0][42];
+    expect(row.context.query.cursor).toBe('second');
+    expect(row.context.sourceItem).toBe(items[42]);
+    expect(row.context.selectMode).toBe(false);
+    expect(row.anchor).toBe('key-42');
+    for (let i = 0; i < 20; i++) expect(list['listRows'](true)).toBe(first);
+    selectMode.set(true);
+    expect(list['listRows'](true)[0][42].context.selectMode).toBe(true);
+    expect(list['listRows'](false)[0][42].context.imagesEnabled).toBe(false);
+    const next = { id: 'key-42', value: 123 };
+    list.replaceVisibleItems([next], { nextCursor: null });
+    const current = list['listRows'](true)[0][0];
+    expect(current.key).toBe(row.key);
+    expect(current.context.query.cursor).toBeNull();
+    expect(current.context.sourceItem).toBe(next);
+    const selected = vi.fn();
+    list.itemSelect.subscribe(selected);
+    current.context.selectItem();
+    expect(selected).toHaveBeenCalledWith(expect.objectContaining({ item: next, selectMode: true }));
+  });
+
+  it('passes one resolved query to the loader and restarts at page zero on view changes', () => {
+    const fixture = TestBed.createComponent(SmartListComponent);
+    const loadPage = vi.fn((_query: unknown) => new Subject<PageResult<unknown>>());
+    const changed = vi.fn();
+    fixture.componentInstance.viewChange.subscribe(changed);
+    fixture.componentRef.setInput('config', {
+      defaultView: 'day', defaultSort: 'time', defaultDirection: 'desc',
+      defaultFilters: { scope: 'all', available: true }
+    });
+    fixture.componentRef.setInput('loadPage', loadPage);
+    fixture.detectChanges();
+    expect(loadPage.mock.calls[0][0]).toMatchObject({
+      view: 'day', page: 0, sort: 'time', direction: 'desc', filters: { scope: 'all', available: true }
+    });
+    fixture.componentRef.setInput('query', {
+      view: 'distance', sort: 'meters', direction: 'asc', groupBy: 'city', filters: { scope: 'mine' }
+    });
+    fixture.detectChanges();
+    expect(loadPage).toHaveBeenCalledTimes(2);
+    expect(loadPage.mock.calls[1][0]).toMatchObject({
+      view: 'distance', page: 0, sort: 'meters', direction: 'asc', groupBy: 'city',
+      filters: { scope: 'mine', available: true }
+    });
+    expect(changed).toHaveBeenCalledExactlyOnceWith('distance');
+    fixture.destroy();
+  });
+
+  it('switches presentation without restarting the current request', () => {
+    const fixture = TestBed.createComponent(SmartListComponent);
+    const loadPage = vi.fn(() => new Subject<PageResult<unknown>>());
+    fixture.componentRef.setInput('config', { defaultView: 'day' });
+    fixture.componentRef.setInput('loadPage', loadPage);
+    fixture.detectChanges();
+    const surface = fixture.nativeElement.querySelector('.smart-list__surface');
+    expect(surface.classList.contains('smart-list__surface--fullscreen')).toBe(false);
+    for (const presentation of ['fullscreen', 'list']) {
+      fixture.componentRef.setInput('presentation', presentation);
+      fixture.detectChanges();
+      expect(surface.classList.contains('smart-list__surface--fullscreen')).toBe(presentation === 'fullscreen');
+    }
+    expect(loadPage).toHaveBeenCalledTimes(1);
+    fixture.destroy();
+  });
+
+  it('uses the active mode for page size and falls back to the list size', () => {
+    const fixture = TestBed.createComponent(SmartListComponent);
+    const loadPage = vi.fn((_query: unknown) => new Subject<PageResult<unknown>>());
+    fixture.componentRef.setInput('config', {
+      pageSize: { list: 20, week: 14, month: 42 }, mobilePageSizeCap: null
+    });
+    fixture.componentRef.setInput('loadPage', loadPage);
+    for (const [view, pageSize] of [['day', 20], ['week', 14], ['month', 42], ['timeline', 20], ['distance', 20]]) {
+      fixture.componentRef.setInput('query', { view });
+      fixture.detectChanges();
+      expect(loadPage.mock.calls.at(-1)?.[0]).toMatchObject({ view, page: 0, pageSize });
+    }
+    fixture.destroy();
+  });
+
   it('renders read errors as an accessible shared card without claiming the list is empty', () => {
     const fixture = TestBed.createComponent(SmartListEmptyStateComponent);
     fixture.componentRef.setInput('tone', 'error');
@@ -51,7 +162,7 @@ describe('SmartList existing empty states', () => {
     const result = new Subject<PageResult<unknown>>();
     const fixture = TestBed.createComponent(SmartListComponent);
     const loadPage = vi.fn(() => result.asObservable());
-    fixture.componentRef.setInput('config', { initialPageCount: 1, emptyLabel: 'No tasks', emptyPlacement: 'start' });
+    fixture.componentRef.setInput('config', { emptyLabel: 'No tasks', emptyPlacement: 'start' });
     fixture.componentRef.setInput('loadPage', loadPage);
     fixture.detectChanges();
     result.error(new Error('temporary failure'));
@@ -112,7 +223,7 @@ describe('SmartList existing empty states', () => {
     const loadPage = vi.fn(() => result.asObservable());
     fixture.componentRef.setInput('config', {
       listLayout: 'card-grid', orientation: 'horizontal', compactHorizontal: true,
-      initialPageCount: 1, headerProgress: { enabled: true }, showEmptyState
+      headerProgress: { enabled: true }, showEmptyState
     });
     fixture.componentRef.setInput('loadPage', loadPage);
     fixture.detectChanges();
@@ -154,7 +265,7 @@ describe('SmartList existing empty states', () => {
     const fixture = TestBed.createComponent(SmartListComponent);
     fixture.componentRef.setInput('config', {
       listLayout: 'card-grid', orientation: 'horizontal', compactHorizontal: true,
-      showEmptyState: false, initialPageCount: 1,
+      showEmptyState: false,
       headerProgress: { enabled: true, kind: 'load-ring', tone: 'bright' }
     });
     fixture.componentRef.setInput('loadPage', () => result.asObservable());
@@ -178,14 +289,14 @@ describe('SmartList existing empty states', () => {
     const fixture = TestBed.createComponent(SmartListComponent);
     const component = fixture.componentInstance;
     const view = component as unknown as {
-      shouldRenderListHeaderOutsideScroll(): boolean; shouldShowStickyHeader(): boolean;
-      shouldRenderStickyPaginationActions(): boolean; canMovePagination(direction: number): boolean;
+      canMovePagination(direction: number): boolean;
       onPaginationNext(event: Event): void;
     };
-    Object.assign(component, { config: {}, initialLoading: false, currentViewMode: 'list', stickyLabel: 'Page' });
-    vi.spyOn(view, 'shouldRenderListHeaderOutsideScroll').mockReturnValue(outside);
-    vi.spyOn(view, 'shouldShowStickyHeader').mockReturnValue(true);
-    vi.spyOn(view, 'shouldRenderStickyPaginationActions').mockReturnValue(true);
+    component.config = {
+      orientation: outside ? 'horizontal' : 'vertical',
+      pagination: { mode: 'arrows', headerControls: true }
+    };
+    Object.assign(component, { initialLoading: false, currentViewMode: 'list', stickyLabel: 'Page' });
     vi.spyOn(view, 'canMovePagination').mockImplementation(direction => direction === 1);
     const next = vi.spyOn(view, 'onPaginationNext').mockImplementation(() => {});
     fixture.detectChanges();

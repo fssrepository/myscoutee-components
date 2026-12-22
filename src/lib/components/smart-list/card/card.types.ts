@@ -1,4 +1,5 @@
-import type { AppMenuPalette } from '../../menu/menu.types';
+import type { SmartListItemMenuRequest } from '../smart-list.types';
+import type { AppMenuDispatchConfig, AppMenuItem, AppMenuPalette } from '../../menu/menu.types';
 import type { SmartListItemKey } from '../smart-list-item-key';
 import type { SmartListLocalSortKey } from '../smart-list-local-sort';
 
@@ -96,8 +97,7 @@ export interface CardBadgeConfig {
   pending?: boolean;
   disabled?: boolean;
   blink?: boolean;
-  interactive?: boolean;
-  menuRequest?: boolean;
+  action?: 'click' | 'menu' | 'none';
   layout?: CardBadgeLayout;
 }
 
@@ -430,11 +430,17 @@ export interface ImageCardMediaAction {
   className?: string | null;
 }
 
-export interface ImageCardData<TEagerDetail = unknown> extends DisplayData<TEagerDetail> {
+export interface CardMenuConfig extends Pick<AppMenuDispatchConfig, 'title' | 'trigger' | 'context'> {
+  id?: string;
+  items: readonly AppMenuItem[];
+}
+
+export interface ImageCardData<TEagerDetail = unknown> extends Omit<DisplayData<TEagerDetail>, 'menuActions'> {
   ratingDomain?: string;
   accentHue?: number | null;
   descriptionLines?: number | null;
-  imageMenuPosition?: ImageCardMediaActionPosition;
+  label?: string | null;
+  menu?: (CardMenuConfig & { position?: ImageCardMediaActionPosition }) | null;
   title: string;
   subtitle?: string | null;
   detail?: string | null;
@@ -448,8 +454,6 @@ export interface ImageCardData<TEagerDetail = unknown> extends DisplayData<TEage
   toneClass?: string | null;
   statusChip?: ImageCardStatusChip | null;
   mediaActions?: readonly ImageCardMediaAction[];
-  menuTitle?: string | null;
-  menuBadgeCount?: number | null;
   mode?: ImageCardMode | null;
   direction?: ImageCardDirection | null;
   displayedDirection?: ImageCardDirection | null;
@@ -538,24 +542,9 @@ export interface CardMenuActionEvent<TCard extends DisplayData = DisplayData> {
   card: TCard;
 }
 
-export interface CardMenuTriggerRect {
-  left: number;
-  top: number;
-  right: number;
-  bottom: number;
-  width: number;
-  height: number;
-}
-
-export interface CardMenuRequestEvent<TCard = DisplayData> {
+export interface CardMenuRequestEvent<TCard = DisplayData> extends SmartListItemMenuRequest {
   imageUrl?: string | null;
-  id: string;
   card: TCard;
   actions?: readonly CardMenuActionId[];
   badge?: CardBadgeConfig | null;
-  title?: string | null;
-  triggerRect: CardMenuTriggerRect | null;
-  openUp: boolean;
-  closeRequested?: boolean;
-  closeTrigger: () => void;
 }

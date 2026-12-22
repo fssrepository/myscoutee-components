@@ -1,4 +1,4 @@
-import { Component, computed, input, signal, ChangeDetectionStrategy } from '@angular/core';
+import { Component, computed, input, linkedSignal, ChangeDetectionStrategy } from '@angular/core';
 import { AppMenuComponent, type AppMenuItem } from '../menu/index';
 import { I18nPipe } from '@fssrepository/myscoutee-components/foundation';
 
@@ -8,9 +8,9 @@ import { I18nPipe } from '@fssrepository/myscoutee-components/foundation';
     <input readonly [value]="value()" [attr.aria-label]="label() | i18n" />
     <app-menu kind="inline" layout="row" [model]="{actionSizing: 'content'}"
       [items]="actions()" (itemSelect)="copy()"></app-menu>
-    @if (failed()) { <span role="alert">{{ 'invite.external.copy.failed' | i18n }}</span> }
+    @if (status() === 'failed') { <span role="alert">{{ 'invite.external.copy.failed' | i18n }}</span> }
   `,
-  changeDetection: ChangeDetectionStrategy.Eager,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   styles: [`
     :host { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
       gap: .42rem; margin-top: .28rem; }
@@ -25,19 +25,27 @@ export class CopyLinkComponent {
   readonly label = input('affiliate.personal.link');
   readonly copyLabel = input('affiliate.copy');
   readonly disabled = input(false);
-  private readonly copied = signal('');
-  protected readonly failed = signal(false);
+  private readonly copyValue = computed(() => this.disabled() ? '' : this.value());
+  protected readonly status = linkedSignal<string, 'ready' | 'copied' | 'failed'>({
+    source: this.copyValue,
+    computation: () => 'ready'
+  });
   protected readonly actions = computed<AppMenuItem[]>(() => [{
     id: 'copy', kind: 'action', hideLabel: true, layout: 'icon', ariaLabel: this.copyLabel(),
-    icon: this.value() && this.copied() === this.value() ? 'done' : 'content_copy',
-    palette: this.value() && this.copied() === this.value() ? 'green' : 'blue',
-    disabled: this.disabled() || !this.value()
+    icon: this.status() === 'copied' ? 'done' : 'content_copy',
+    palette: this.status() === 'copied' ? 'green' : 'blue',
+    disabled: !this.copyValue()
   }]);
+
   protected async copy(): Promise<void> {
-    const value = this.value();
-    if (!value || this.disabled()) return;
-    this.failed.set(false);
-    try { await navigator.clipboard.writeText(value); this.copied.set(value); }
-    catch { this.failed.set(true); }
+    const value = this.copyValue();
+    if (!value) return;
+    this.status.set('ready');
+    try {
+      await navigator.clipboard.writeText(value);
+      if (value === this.copyValue()) this.status.set('copied');
+    } catch {
+      if (value === this.copyValue()) this.status.set('failed');
+    }
   }
 }

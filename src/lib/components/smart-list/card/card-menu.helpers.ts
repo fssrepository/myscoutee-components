@@ -1,5 +1,21 @@
 import type { AppMenuItem, AppMenuPalette } from '../../menu/menu.types';
-import { CARD_MENU_ACTIONS, type CardMenuAction, type CardMenuActionId } from './card.types';
+import { CARD_MENU_ACTIONS, type CardMenuAction, type CardMenuActionId, type CardMenuConfig } from './card.types';
+
+export function resolveCardMenu(menu: CardMenuConfig | null | undefined) {
+  if (!menu?.items.length) return null;
+  return {
+    ...menu,
+    trigger: {
+      icon: 'more_vert',
+      closeIcon: 'close',
+      hideLabel: true,
+      layout: 'icon' as const,
+      palette: 'default' as const,
+      ariaLabel: 'menu.open.aria',
+      ...menu.trigger
+    }
+  };
+}
 
 export function buildCardMenuItems<TCard extends { menuActions?: readonly CardMenuActionId[] }>(
   card: TCard | null,

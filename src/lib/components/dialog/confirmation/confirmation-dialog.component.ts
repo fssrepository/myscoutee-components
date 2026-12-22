@@ -1,10 +1,10 @@
 import { OverlayNavigationStore } from '../../../stores/overlay/overlay-navigation.store';
 
-import { Component, DoCheck, HostListener, Input, OnDestroy, inject, ChangeDetectionStrategy } from '@angular/core';
+import { Component, DoCheck, computed, input, HostListener, OnDestroy, inject, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MatIconModule } from '@angular/material/icon';
 
-import { DialogStore, type DialogState, type DialogTone } from '../../../stores/overlay/dialog.store';
+import { DialogStore, resolveDialogOptions, type DialogOptions, type DialogState } from '../../../stores/overlay/dialog.store';
 import { PopupPresenceStore } from '../../../stores/overlay/popup-presence.store';
 import {
   AppMenuComponent,
@@ -13,48 +13,19 @@ import {
   type AppMenuPalette
 } from '../../menu/index';
 
-export interface DialogLocalConfig {
+export interface DialogLocalConfig extends DialogOptions {
   mode?: 'confirmation';
   closeLabel?: string;
-  visible?: boolean;
   title?: string;
   message?: string;
   warningMessage?: string;
-  cancelLabel?: string | null;
-  confirmLabel?: string;
-  busyConfirmLabel?: string;
-  confirmTone?: DialogTone;
-  confirmPalette?: AppMenuPalette | null;
-  allowBackdropClose?: boolean;
-  allowEscapeClose?: boolean;
-  showActions?: boolean;
-  showClose?: boolean;
   busy?: boolean;
   errorMessage?: string;
-  ringPerimeter?: number;
-  cancelAction?: (() => void | Promise<void>) | null;
-  confirmAction?: (() => void | Promise<void>) | null;
+  onCancel?: (() => void | Promise<void>) | null;
+  onConfirm?: (() => void | Promise<void>) | null;
 }
 
-type RenderedDialogState = {
-  closeLabel: string;
-  input?: DialogState['input'];
-  title: string;
-  message: string;
-  warningMessage: string;
-  cancelLabel: string | null;
-  confirmLabel: string;
-  busyConfirmLabel: string;
-  confirmTone: DialogTone;
-  confirmPalette: AppMenuPalette | null;
-  allowBackdropClose: boolean;
-  allowEscapeClose: boolean;
-  showActions: boolean;
-  showClose: boolean;
-  busy: boolean;
-  errorMessage: string;
-  ringPerimeter: number;
-};
+type RenderedDialogState = Omit<DialogState, 'id' | 'onConfirm' | 'onCancel' | 'failureMessage'>;
 
 @Component({
   selector: 'app-confirmation-dialog',
@@ -69,12 +40,13 @@ export class ConfirmationDialogComponent implements DoCheck, OnDestroy {
   private navigationToken: symbol | null = null;
 
   ngDoCheck(): void {
-    if (this.dialogState() && !this.navigationToken) {
+    const state = this.dialogState();
+    if (state && !this.navigationToken) {
       this.navigationToken = this.overlayNavigation.register(() => {
         const dialog = this.dialogState();
         if (dialog && !dialog.busy && (dialog.showClose || dialog.allowEscapeClose)) this.cancel();
       });
-    } else if (!this.dialogState()) {
+    } else if (!state) {
       this.clearNavigation();
     }
   }
@@ -87,16 +59,15 @@ export class ConfirmationDialogComponent implements DoCheck, OnDestroy {
     this.navigationToken = null;
   }
 
-  @Input() useStore = true;
-  @Input() dialog: DialogLocalConfig | null = null;
-  @Input() zIndex: number | null = null;
+  readonly dialog = input<DialogLocalConfig>();
+  readonly zIndex = input<number | null>(null);
 
   protected readonly dialogStore = inject(DialogStore);
   private readonly popupPresenceStore = inject(PopupPresenceStore);
 
-  protected effectiveZIndex(): number {
-    return Math.max(this.zIndex ?? 20000, this.popupPresenceStore.topLayer() + 1);
-  }
+  protected readonly effectiveZIndex = computed(() =>
+    Math.max(this.zIndex() ?? 20000, this.popupPresenceStore.topLayer() + 1)
+  );
 
   @HostListener('window:keydown.escape', ['$event'])
   protected onEscapePressed(event: Event): void {
@@ -110,12 +81,9 @@ export class ConfirmationDialogComponent implements DoCheck, OnDestroy {
     this.cancel();
   }
 
-  protected dialogState(): RenderedDialogState | null {
-    if (!this.useStore) {
-      const dialog = this.dialog;
-      if (!dialog?.visible) {
-        return null;
-      }
+  protected readonly dialogState = computed<RenderedDialogState | null>(() => {
+    const dialog = this.dialog();
+    if (dialog) {
       const labels = this.dialogStore.labels();
       const confirmLabel = dialog.confirmLabel?.trim() || labels.ok;
       return {
@@ -126,31 +94,20 @@ export class ConfirmationDialogComponent implements DoCheck, OnDestroy {
         cancelLabel: dialog.cancelLabel === undefined ? labels.cancel : dialog.cancelLabel,
         confirmLabel,
         busyConfirmLabel: dialog.busyConfirmLabel?.trim() || confirmLabel,
-        confirmTone: dialog.confirmTone ?? 'accent',
-        confirmPalette: dialog.confirmPalette ?? null,
-        allowBackdropClose: dialog.allowBackdropClose !== false,
-        allowEscapeClose: dialog.allowEscapeClose !== false,
-        showActions: dialog.showActions !== false,
-        showClose: dialog.showClose === true,
+        ...resolveDialogOptions(dialog),
+        input: null,
         busy: dialog.busy === true,
-        errorMessage: dialog.errorMessage?.trim() ?? '',
-        ringPerimeter: Number.isFinite(Number(dialog.ringPerimeter)) ? Math.max(0, Number(dialog.ringPerimeter)) : 100
+        errorMessage: dialog.errorMessage?.trim() ?? ''
       };
     }
 
-    const state = this.dialogStore.dialog();
-    return state ? this.mapStoreState(state) : null;
-  }
+    return this.dialogStore.dialog();
+  });
 
-  protected confirmText(state: RenderedDialogState): string {
-    return state.busy ? state.busyConfirmLabel : state.confirmLabel;
-  }
-
-  protected confirmRingState(state: RenderedDialogState): 'loading' | 'error' {
-    return state.busy ? 'loading' : 'error';
-  }
-
-  protected dialogActionItems(state: RenderedDialogState): readonly AppMenuItem<string>[] {
+  protected readonly dialogActionItems = computed<readonly AppMenuItem<string>[]>(() => {
+    const state = this.dialogState();
+    if (!state) return [];
+    const confirmText = state.busy ? state.busyConfirmLabel : state.confirmLabel;
     const items: AppMenuItem<string>[] = [];
     if (state.cancelLabel) {
       items.push({
@@ -164,22 +121,21 @@ export class ConfirmationDialogComponent implements DoCheck, OnDestroy {
     }
     items.push({
       id: 'confirm',
-      label: this.confirmText(state),
+      label: confirmText,
       icon: state.busy ? 'hourglass_empty' : undefined,
       layout: 'action',
       palette: this.confirmPalette(state),
       disabled: state.busy,
-      ariaLabel: this.confirmText(state),
+      ariaLabel: confirmText,
       progress: state.busy || state.errorMessage
         ? {
             state: state.busy ? 'loading' : 'error',
-            shape: 'button',
-            perimeter: state.ringPerimeter
+            shape: 'button'
           }
         : null
     });
     return items;
-  }
+  });
 
   protected onDialogActionSelect(event: AppMenuItemSelectEvent<string>): void {
     if (event.id === 'cancel') {
@@ -204,8 +160,9 @@ export class ConfirmationDialogComponent implements DoCheck, OnDestroy {
     if (!dialog || dialog.busy) {
       return;
     }
-    if (!this.useStore) {
-      void this.dialog?.cancelAction?.();
+    const local = this.dialog();
+    if (local) {
+      void local.onCancel?.();
       return;
     }
     this.dialogStore.cancel();
@@ -217,8 +174,9 @@ export class ConfirmationDialogComponent implements DoCheck, OnDestroy {
     if (!dialog || dialog.busy) {
       return;
     }
-    if (!this.useStore) {
-      void this.dialog?.confirmAction?.();
+    const local = this.dialog();
+    if (local) {
+      void local.onConfirm?.();
       return;
     }
     void this.dialogStore.confirm();
@@ -241,27 +199,5 @@ export class ConfirmationDialogComponent implements DoCheck, OnDestroy {
       return 'warning';
     }
     return 'blue';
-  }
-
-  private mapStoreState(state: DialogState): RenderedDialogState {
-    return {
-      closeLabel: state.closeLabel,
-      title: state.title,
-      message: state.message,
-      input: state.input,
-      warningMessage: state.warningMessage,
-      cancelLabel: state.cancelLabel,
-      confirmLabel: state.confirmLabel,
-      busyConfirmLabel: state.busyConfirmLabel,
-      confirmTone: state.confirmTone,
-      confirmPalette: state.confirmPalette,
-      allowBackdropClose: state.allowBackdropClose,
-      allowEscapeClose: state.allowEscapeClose,
-      showActions: state.showActions,
-      showClose: state.showClose,
-      busy: state.busy,
-      errorMessage: state.errorMessage,
-      ringPerimeter: state.ringPerimeter
-    };
   }
 }

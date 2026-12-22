@@ -1,5 +1,5 @@
 import { I18nPipe } from '@fssrepository/myscoutee-components/foundation';
-import { Component, inject, ChangeDetectionStrategy } from '@angular/core';
+import { Component, computed, inject, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ImageCarouselComponent } from '../image-carousel/image-carousel.component';
 import { PopupComponent, PopupModel } from '@fssrepository/myscoutee-components/core';
@@ -10,18 +10,19 @@ import { ImageGalleryStore } from '@fssrepository/myscoutee-components/core';
   standalone: true,
   imports: [I18nPipe, FormsModule, ImageCarouselComponent, PopupComponent],
   template: `
-    @for (gallery of store.request() ? [store.request()!] : []; track gallery.token) {
+    @let request = store.request();
+    @for (gallery of request ? [request] : []; track gallery.token) {
       <app-popup [model]="popupModel()">
         @if (store.error()) { <p class="gallery-error" role="alert">{{ 'image.gallery.saveFailed' | i18n }}</p> }
-        <div class="gallery-content" [class.gallery-content--readonly]="gallery.readOnly && gallery.presentation !== 'editor'">
+        @let presentation = gallery.readOnly ? (gallery.presentation ?? 'slideshow') : 'editor';
+        <div class="gallery-content" [class.gallery-content--readonly]="presentation === 'slideshow'">
           <app-image-carousel
             [disabled]="store.saving()" (uploadingChange)="store.setUploading(gallery.token, $event)"
             [imageDetails]="gallery.imageDetails ?? {}" [detailsEditable]="!gallery.readOnly"
             [detailsConfig]="gallery.detailsConfig ?? {}"
             (imageDetailsChange)="store.updateDetails(gallery.token, $event)"
             [slotCount]="gallery.slotCount" [highlightFirst]="!gallery.readOnly"
-            [previewMode]="!gallery.readOnly || gallery.presentation === 'editor'" [readOnly]="gallery.readOnly"
-            [slideshow]="gallery.readOnly && gallery.presentation !== 'editor'"
+            [presentation]="presentation" [readOnly]="gallery.readOnly"
             [slotImageVariant]="gallery.readOnly ? 'large' : 'small'" mediaFit="contain" imagePosition="center"
             [ariaLabel]="gallery.title" [uploadOwnerId]="gallery.uploadOwnerId" [uploadEntityId]="gallery.uploadEntityId"
             [ngModel]="gallery.images" (ngModelChange)="store.updateImages(gallery.token, $event)"
@@ -39,7 +40,7 @@ import { ImageGalleryStore } from '@fssrepository/myscoutee-components/core';
 })
 export class ImageGalleryPopupComponent {
   protected readonly store = inject(ImageGalleryStore);
-  protected popupModel(): PopupModel {
+  protected readonly popupModel = computed<PopupModel>(() => {
     const gallery = this.store.request();
     return {
       title: gallery?.title,
@@ -56,5 +57,5 @@ export class ImageGalleryPopupComponent {
       onAction: () => { if (gallery) void this.store.save(gallery.token); },
       onClose: () => this.store.close(gallery?.token)
     };
-  }
+  });
 }

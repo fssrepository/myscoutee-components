@@ -1,3 +1,5 @@
+@use '../../../../../../styles/viewport' as ui;
+
 :host {
   display: block;
   width: 100%;
@@ -255,7 +257,7 @@
   line-height: 16px;
 }
 
-@media (max-width: 720px) {
+@include ui.mobile {
   .route-input {
     padding: 0.58rem;
   }
@@ -271,9 +273,7 @@
   .route-input__summary-head {
     align-items: flex-start;
   }
-}
 
-@media (max-width: 560px) {
   .route-input__route-strip {
     display: grid;
     justify-items: stretch;

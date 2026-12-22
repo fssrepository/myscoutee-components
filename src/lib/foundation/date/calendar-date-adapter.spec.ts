@@ -1,5 +1,6 @@
 import { UiDateUtils, AppCalendarDateAdapter, DateInputComponent } from '../../../public-api';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 
 import { UI_TRANSLATIONS } from '../../../public-api';
 
@@ -27,6 +28,36 @@ describe('Shared calendar date entry', () => {
     const adapter = TestBed.inject(AppCalendarDateAdapter);
     expect(adapter.parse('2024/02/29')?.getDate()).toBe(29);
     expect(adapter.parse('')).toBeNull();
+  });
+
+  it('keeps local time, minute and second formats independent of the UTC offset', () => {
+    const value = new Date(2026, 2, 4, 8, 5, 9);
+    expect(UiDateUtils.toIsoTimeLocal(value)).toBe('08:05');
+    expect(UiDateUtils.toIsoDateTimeLocal(value)).toBe('2026-03-04T08:05');
+    expect(UiDateUtils.toIsoDateTime(value)).toBe('2026-03-04T08:05:09');
+    expect(UiDateUtils.isoLocalTimePart('invalid')).toBe('12:00');
+    expect(UiDateUtils.applyTimePartFromDateToIsoLocal('2026-05-01T10:00', value)).toBe('2026-05-01T08:05');
+  });
+
+  it.each(['date', 'minute'] as const)('uses %s precision for both range inputs and emitted values', async precision => {
+    const fixture = TestBed.createComponent(DateInputComponent);
+    fixture.componentRef.setInput('model', {
+      mode: 'range', precision, valueFormat: 'iso-date', range: { bounds: { end: '2026-05-02T12:30' } }
+    });
+    fixture.componentInstance.writeValue({ startAt: '2026-05-01T08:05', endAt: '2026-05-02T09:30', precision });
+    const changed = vi.fn();
+    fixture.componentInstance.registerOnChange(changed);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const timeFields = fixture.debugElement.queryAll(By.css('.date-input__material--time input'));
+    expect(timeFields).toHaveLength(precision === 'minute' ? 2 : 0);
+    const dates = fixture.debugElement.queryAll(By.css('.date-input__material--date input'));
+    dates[1].triggerEventHandler('ngModelChange', new Date(2026, 4, 3));
+    expect(changed).toHaveBeenLastCalledWith({
+      startAt: precision === 'minute' ? '2026-05-01T08:05' : '2026-05-01',
+      endAt: precision === 'minute' ? '2026-05-02T12:30' : '2026-05-02',
+      precision
+    });
   });
 
   it('uses the same displayed date, saved ISO value and horoscope in the actual date control', async () => {

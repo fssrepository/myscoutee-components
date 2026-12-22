@@ -1,44 +1,46 @@
 <section
   class="form-flow"
-  [class.is-loading]="loading || preparing()"
-  [class.form-flow--carousel]="isCarouselLayout()"
-  [class.form-flow--grouped]="isGroupedLayout()"
+  [class.is-loading]="view.busy"
+  [class.form-flow--carousel]="view.carousel"
+  [class.form-flow--grouped]="view.grouped"
   [class.form-flow--menu-overflow]="model?.allowMenuOverflow === true"
-  [ngClass]="toneClass()"
-  [attr.aria-busy]="loading || preparing()"
+  [ngClass]="view.tone"
+  [attr.aria-busy]="view.busy"
 >
   <ng-template #progressControls>
-    <div class="form-flow__progress" data-guide-field="form-progress" [attr.aria-label]="pageCounterLabel()">
-      @if (showSaveAction()) {
+    <div class="form-flow__progress" data-guide-field="form-progress" [attr.aria-label]="view.counter">
+      @if (view.showSave) {
+        @let label = view.saveLabel || ('save' | i18n);
+        @let aria = view.saveAria || label;
         <button
           type="button"
           class="form-flow__save" data-guide-field="form-save"
-          [class.is-missing]="totalMissingRequiredCount() > 0"
+          [class.is-missing]="view.totalMissing > 0"
           [class.is-saving]="saving"
-          [disabled]="!canSave()"
+          [disabled]="!view.canSave"
           (click)="emitSave($event)"
-          [attr.aria-label]="saveAriaLabel()"
-          [attr.title]="totalMissingRequiredCount() > 0 ? totalMissingRequiredCount() + ' required field missing' : saveAriaLabel()"
+          [attr.aria-label]="aria"
+          [attr.title]="view.totalMissing > 0 ? view.totalMissing + ' required field missing' : aria"
         >
           @if (saving) {
             <span class="form-flow__save-ring" aria-hidden="true">
               <app-indicator kind="action-ring" shape="button" state="loading"></app-indicator>
             </span>
           }
-          <mat-icon>{{ saveIcon() }}</mat-icon>
-          <span>{{ saveLabel() }}</span>
+          <mat-icon>{{ view.saveIcon }}</mat-icon>
+          <span>{{ label }}</span>
         </button>
       } @else {
         <span
           class="form-flow__counter"
-          [class.is-missing]="currentPageMissingRequired()"
-          [attr.title]="currentPageMissingRequired() ? currentMissingRequiredCount() + ' required field missing' : pageCounterLabel()"
+          [class.is-missing]="view.missing > 0"
+          [attr.title]="view.missing > 0 ? view.missing + ' required field missing' : view.counter"
         >
-          {{ pageCounterLabel() }}
+          {{ view.counter }}
         </span>
       }
-      <div class="form-flow__progress-track" [class.is-missing]="currentPageMissingRequired()">
-        <span [style.width.%]="progressPercent()"></span>
+      <div class="form-flow__progress-track" [class.is-missing]="view.missing > 0">
+        <span [style.width.%]="view.progress"></span>
       </div>
     </div>
   </ng-template>
@@ -49,7 +51,7 @@
         type="button"
         class="form-flow__nav form-flow__nav--prev"
         data-motion="none"
-        [disabled]="isDisabled() || visiblePageIndex() <= 0"
+        [disabled]="view.disabled || view.index <= 0"
         (click)="goPrevious($event)"
         [attr.aria-label]="'form.step.previous.aria' | i18n"
       >
@@ -59,60 +61,60 @@
         type="button"
         class="form-flow__nav form-flow__nav--next" data-guide-field="form-navigation"
         data-motion="none"
-        [class.is-blocked]="nextStepBlocked()"
-        [disabled]="isDisabled() || visiblePageIndex() >= totalPageCount() - 1 || nextStepBlocked()"
+        [class.is-blocked]="view.blocked"
+        [disabled]="view.disabled || view.index >= view.count - 1 || view.blocked"
         (click)="goNext($event)"
-        [attr.aria-label]="nextStepBlocked() ? ('form.step.required.description' | i18n) : ('next.step' | i18n)"
-        [attr.title]="nextStepBlocked() ? currentMissingRequiredCount() + ' required field missing' : ('next.step' | i18n)"
+        [attr.aria-label]="view.blocked ? ('form.step.required.description' | i18n) : ('next.step' | i18n)"
+        [attr.title]="view.blocked ? view.missing + ' required field missing' : ('next.step' | i18n)"
       >
         <mat-icon>chevron_right</mat-icon>
       </button>
     </div>
   </ng-template>
 
-  @if (renderForm() && !isCarouselLayout() && model?.header !== false) {
-    <header class="form-flow__header" [attr.inert]="loading || preparing() ? '' : null" [attr.aria-hidden]="loading || preparing() ? 'true' : null">
+  @if (view.ready && !view.carousel && model?.header !== false) {
+    <header class="form-flow__header" [attr.inert]="view.busy ? '' : null" [attr.aria-hidden]="view.busy ? 'true' : null">
       <div class="form-flow__title-block">
         <span class="form-flow__kicker">{{ model?.title }}</span>
-        <h2>{{ activeTitle() }}</h2>
-        @if (activeSubtitle()) {
-          <p>{{ activeSubtitle() }}</p>
+        <h2>{{ view.summary ? (view.summaryTitle || ('form.summary.title' | i18n)) : view.title }}</h2>
+        @if (view.subtitle) {
+          <p>{{ view.subtitle }}</p>
         }
       </div>
 
-      @if (!isGroupedLayout()) {
+      @if (!view.grouped) {
         <ng-container [ngTemplateOutlet]="progressControls"></ng-container>
       }
     </header>
   }
 
-  @if (loading || preparing()) {
+  @if (view.busy) {
     <article class="form-flow__loading" role="status">
       <app-indicator kind="spinner-ring" state="loading"></app-indicator>
       <span>{{ (model?.loadingLabel || 'form.loading') | i18n }}</span>
     </article>
   }
-  @if (renderForm() && model && totalPageCount() > 0) {
+  @if (view.ready && model && view.count > 0) {
     <div
       class="form-flow__stage"
-      [attr.inert]="loading || preparing() ? '' : null"
-      [attr.aria-hidden]="loading || preparing() ? 'true' : null"
-      [class.form-flow__stage--carousel]="isCarouselLayout()"
-      [class.form-flow__stage--grouped]="isGroupedLayout()"
-      [class.form-flow__stage--compact-head]="isCarouselLayout() && !activeStepHasCardHeader()"
+      [attr.inert]="view.busy ? '' : null"
+      [attr.aria-hidden]="view.busy ? 'true' : null"
+      [class.form-flow__stage--carousel]="view.carousel"
+      [class.form-flow__stage--grouped]="view.grouped"
+      [class.form-flow__stage--compact-head]="view.carousel && !view.cardHeader"
     >
-      @if (isCarouselLayout() && !activeStepHasCardHeader()) {
+      @if (view.carousel && !view.cardHeader) {
         <div class="form-flow__carousel-head">
           <span
             class="form-flow__step-badge"
-            [class.is-missing]="currentPageMissingRequired()"
-            [class.is-complete]="currentPageRequiredComplete()"
+            [class.is-missing]="view.missing > 0"
+            [class.is-complete]="view.complete"
           >
-            <mat-icon>{{ activeStepIcon() }}</mat-icon>
-            <span>{{ activeTitle() }}</span>
-            @if (currentPageMissingRequired()) {
+            <mat-icon>{{ view.icon }}</mat-icon>
+            <span>{{ view.summary ? (view.summaryTitle || ('form.summary.title' | i18n)) : view.title }}</span>
+            @if (view.missing > 0) {
               <mat-icon>priority_high</mat-icon>
-            } @else if (currentPageRequiredComplete()) {
+            } @else if (view.complete) {
               <mat-icon>check</mat-icon>
             }
           </span>
@@ -122,8 +124,8 @@
       <main
         #flowViewport
         class="form-flow__body"
-        [class.form-flow__body--mobile]="isMobileViewport && !isGroupedLayout()"
-        [class.is-swipe-blocked]="allHorizontalSwipeBlocked()"
+        [class.form-flow__body--mobile]="isMobileViewport && !view.grouped"
+        [class.is-swipe-blocked]="view.swipeBlocked && view.index <= 0"
         (scroll)="onFlowViewportScroll()"
         (touchstart)="onFlowViewportTouchStart($event)"
         (touchmove)="onFlowViewportTouchMove($event)"
@@ -131,22 +133,22 @@
         (touchcancel)="onFlowViewportTouchEnd()"
         (wheel)="onFlowViewportWheel($event)"
       >
-        <div class="form-flow__track" [style.transform]="pageTrackTransform()">
-          @for (step of pages(); track step.id; let stepIndex = $index) {
+        <div class="form-flow__track" [style.transform]="view.transform">
+          @for (step of view.pages; track step.id; let stepIndex = $index) {
             <section
               class="form-flow__slide"
-              [class.is-active]="isPageActive(stepIndex)"
-              [class.is-missing]="isStepMissingRequired(step)"
+              [class.is-active]="view.grouped || view.index === stepIndex"
+              [class.is-missing]="fieldSteps[stepIndex].missing > 0"
               [class.form-flow__slide--plain]="step.chrome === 'none'"
               [class.form-flow__slide--media]="step.presentation === 'media'"
               [attr.data-step-id]="step.id"
               [attr.data-palette]="step.palette ?? null"
-              [attr.aria-hidden]="isPageActive(stepIndex) ? null : 'true'"
-              [attr.inert]="isPageActive(stepIndex) ? null : ''"
+              [attr.aria-hidden]="view.grouped || view.index === stepIndex ? null : 'true'"
+              [attr.inert]="view.grouped || view.index === stepIndex ? null : ''"
               [attr.aria-labelledby]="(step.title || step.header) ? 'form-flow-step-' + step.id : null"
             >
               <div class="form-flow__slide-inner">
-              @if (isGroupedLayout() && step.chrome !== 'none' && (step.title || step.icon)) {
+              @if (view.grouped && step.chrome !== 'none' && (step.title || step.icon)) {
                 <div class="form-flow__group-header">
                   @if (step.icon) {
                     <mat-icon>{{ step.icon }}</mat-icon>
@@ -155,27 +157,28 @@
                   @if (step.headerControl; as control) {
                     @if (control.kind === 'toggle') {
                       <app-menu class="form-flow__group-header-menu" [attr.data-guide-field]="control.guideFieldId ?? null"
-                        kind="inline" layout="row" [disabled]="isControlDisabled(control)"
-                        [items]="[{id: control.id, kind: 'toggle', toggleStyle: 'on-off', checked: controlValue(control) === true, ariaLabel: control.label || ''}]"
-                        (itemSelect)="updateControlValue(control, controlValue(control) !== true)"></app-menu>
+                        kind="inline" layout="row" [disabled]="view.disabled || control.disabled === true"
+                        [items]="[{id: control.id, kind: 'toggle', toggleStyle: 'on-off', checked: fieldSteps[stepIndex].header!.value === true, ariaLabel: control.label || ''}]"
+                        (itemSelect)="updateControlValue(control, fieldSteps[stepIndex].header!.value !== true)"></app-menu>
                     } @else {
+                    @let menu = fieldSteps[stepIndex].header!.menu!;
                     @if (control.bind !== undefined) {
                     <app-menu class="form-flow__group-header-menu" [attr.data-guide-field]="control.guideFieldId ?? null"
-                      [title]="menuTitle(control)"
-                      [kind]="menuKind(control)" [layout]="menuLayout(control)"
-                      [trigger]="menuTrigger(control)" [items]="menuItems(control)" [model]="menuModel(control)"
-                      [ngModel]="controlValue(control)" [disabled]="isControlDisabled(control)"
+                      [title]="menu.title"
+                      [kind]="menu.kind" [layout]="menu.layout"
+                      [trigger]="menu.trigger" [items]="menu.items" [model]="menu.model"
+                      [ngModel]="fieldSteps[stepIndex].header!.value" [disabled]="view.disabled || control.disabled === true"
                       (ngModelChange)="updateControlValue(control, $event)"
                       (itemSelect)="emitControlAction(control, $event)"
-                      [closeOnSelect]="menuCloseOnSelect(control)"></app-menu>
+                      [closeOnSelect]="menu.closeOnSelect"></app-menu>
                     } @else {
                     <app-menu class="form-flow__group-header-menu" [attr.data-guide-field]="control.guideFieldId ?? null"
-                      [title]="menuTitle(control)"
-                      [kind]="menuKind(control)" [layout]="menuLayout(control)"
-                      [trigger]="menuTrigger(control)" [items]="menuItems(control)" [model]="menuModel(control)"
-                      [disabled]="isControlDisabled(control)"
+                      [title]="menu.title"
+                      [kind]="menu.kind" [layout]="menu.layout"
+                      [trigger]="menu.trigger" [items]="menu.items" [model]="menu.model"
+                      [disabled]="view.disabled || control.disabled === true"
                       (itemSelect)="emitControlAction(control, $event)"
-                      [closeOnSelect]="menuCloseOnSelect(control)"></app-menu>
+                      [closeOnSelect]="menu.closeOnSelect"></app-menu>
                     }
                     }
                   }
@@ -225,7 +228,9 @@
 
                 <div class="form-flow__controls" [class.form-flow__controls--mobile-wrap]="step.wrapControlsOnMobile" [hidden]="step.controls.length === 0">
                 @for (control of step.controls; track control.id; let controlIndex = $index) {
-                  @let validationError = controlValidationError(control);
+                  @let field = fieldSteps[stepIndex].controls[controlIndex];
+                  @let validationError = field.validate ? controlValidationError(control, field.validationValue) : field.error;
+                  @let fieldDisabled = view.disabled || control.disabled === true;
                   <div
                     class="form-flow__control"
                     [attr.data-control-id]="control.id"
@@ -233,9 +238,9 @@
                     [class.form-flow__control--align-end]="control.align === 'end'"
                     [class.form-flow__control--wide]="control.layout === 'wide' || (control.layout !== 'half' && (control.kind === 'textarea' || control.kind === 'image-carousel' || control.kind === 'review' || control.kind === 'section'))"
                     [class.form-flow__control--half]="control.layout === 'half'"
-                    [class.form-flow__control--with-accessory]="accessoryMenuConfig(control)"
+                    [class.form-flow__control--with-accessory]="field.accessory !== null"
                     [class.form-flow__control--image]="control.kind === 'image-carousel'"
-                    [class.is-required-missing]="isRequiredControlMissing(control)"
+                    [class.is-required-missing]="field.missing"
                     [class.is-invalid]="!!validationError"
                     [style.--form-flow-control-row-span]="control.rowSpan ?? null"
                   >
@@ -247,8 +252,9 @@
                         }
                       </div>
                     } @else if (control.kind === 'text-cards') {
-                      <app-text-cards-input [config]="textCardsConfig(control)" (menuSelect)="emitControlAction(control, $event)"></app-text-cards-input>
+                      <app-text-cards-input [config]="field.cards!" (menuSelect)="emitControlAction(control, $event)"></app-text-cards-input>
                     } @else if (control.kind === 'menu') {
+                      @let menu = field.menu!;
                       @if (control.label) {
                         <div class="form-flow__label">
                           <span>{{ control.label }}@if (control.required) { <strong>*</strong> }</span>
@@ -257,34 +263,34 @@
                       @if (control.bind !== undefined) {
                       <app-menu
                         class="form-flow__menu"
-                        [kind]="menuKind(control)"
-                        [layout]="menuLayout(control)"
-                        [title]="menuTitle(control)"
-                        [filterable]="menuFilterable(control)"
-                        [trigger]="menuTrigger(control)"
-                        [model]="menuModel(control)"
-                        [items]="menuItems(control)"
-                        [panelMode]="menuPanelMode(control)"
-                        [ngModel]="controlValue(control)"
-                        [disabled]="isControlDisabled(control)"
+                        [kind]="menu.kind"
+                        [layout]="menu.layout"
+                        [title]="menu.title"
+                        [filterable]="menu.filterable"
+                        [trigger]="menu.trigger"
+                        [model]="menu.model"
+                        [items]="menu.items"
+                        [panelMode]="menu.panelMode"
+                        [ngModel]="field.value"
+                        [disabled]="fieldDisabled"
                         (ngModelChange)="updateControlValue(control, $event)"
                         (itemSelect)="emitControlAction(control, $event)"
-                        [closeOnSelect]="menuCloseOnSelect(control)"
+                        [closeOnSelect]="menu.closeOnSelect"
                       ></app-menu>
                       } @else {
                       <app-menu
                         class="form-flow__menu"
-                        [kind]="menuKind(control)"
-                        [layout]="menuLayout(control)"
-                        [title]="menuTitle(control)"
-                        [filterable]="menuFilterable(control)"
-                        [trigger]="menuTrigger(control)"
-                        [model]="menuModel(control)"
-                        [items]="menuItems(control)"
-                        [panelMode]="menuPanelMode(control)"
-                        [disabled]="isControlDisabled(control)"
+                        [kind]="menu.kind"
+                        [layout]="menu.layout"
+                        [title]="menu.title"
+                        [filterable]="menu.filterable"
+                        [trigger]="menu.trigger"
+                        [model]="menu.model"
+                        [items]="menu.items"
+                        [panelMode]="menu.panelMode"
+                        [disabled]="fieldDisabled"
                         (itemSelect)="emitControlAction(control, $event)"
-                        [closeOnSelect]="menuCloseOnSelect(control)"
+                        [closeOnSelect]="menu.closeOnSelect"
                       ></app-menu>
                       }
                     } @else if (control.kind === 'image-carousel') {
@@ -293,23 +299,21 @@
                           <span>{{ control.label | i18n }}@if (control.required) { <strong>*</strong> }</span>
                         </div>
                       }
-                      @let image = imageConfig(control);
-                      @if (image.gallery) {
-                        <app-image-gallery [images]="controlStringArrayValue(control)" [readOnly]="isControlDisabled(control)"
+                      @let image = field.image!;
+                      @if (image.presentation === 'cover') {
+                        <app-image-gallery [images]="field.images" [readOnly]="fieldDisabled"
                           [slotCount]="image.slotCount ?? 8" [uploadOwnerId]="image.uploadOwnerId || ''" [uploadEntityId]="image.uploadEntityId || 'image'"
                           (imagesChange)="updateControlValue(control, $event)"></app-image-gallery>
                       } @else {
                       <app-image-carousel
                         [slotCount]="image.slotCount ?? 8"
-                        [compact]="image.compact === true"
-                        [autoSize]="image.autoSize === true"
                         [slotImageVariant]="image.slotImageVariant ?? 'small'"
-                        [previewMode]="image.previewMode === true && !isMobileViewport"
+                        [presentation]="image.presentation === 'editor' && isMobileViewport ? 'slots' : (image.presentation ?? 'slots')"
                         [ariaLabel]="image.ariaLabel || control.label || ('image.carousel.images' | i18n)"
                         [uploadOwnerId]="image.uploadOwnerId || ''"
                         [uploadEntityId]="image.uploadEntityId || 'image'"
-                        [disabled]="isControlDisabled(control)"
-                        [ngModel]="controlStringArrayValue(control)"
+                        [disabled]="fieldDisabled"
+                        [ngModel]="field.images"
                         (ngModelChange)="updateControlValue(control, $event)"
                       ></app-image-carousel>
                       }
@@ -317,8 +321,8 @@
                       <label class="form-flow__checkbox">
                         <input
                           type="checkbox"
-                          [disabled]="isControlDisabled(control) || control.readOnly === true"
-                          [ngModel]="controlBooleanValue(control)"
+                          [disabled]="fieldDisabled || control.readOnly === true"
+                          [ngModel]="field.value"
                           (ngModelChange)="updateControlValue(control, $event)"
                         />
                         <span>{{ control.label }}@if (control.required) { <strong>*</strong> }</span>
@@ -327,7 +331,7 @@
                       <label class="form-flow__label" [for]="controlIdPrefix + '-' + stepIndex + '-' + controlIndex">
                         <span>{{ control.label }}@if (control.required) { <strong>*</strong> }</span>
                         @if (control.maxLength || control.minLength) {
-                          <small>{{ controlTextValue(control).length }}/{{ control.maxLength ?? control.minLength }}</small>
+                          <small>{{ field.length }}/{{ control.maxLength ?? control.minLength }}</small>
                         }
                       </label>
                       <textarea
@@ -336,15 +340,15 @@
                         [attr.minlength]="control.minLength ?? null"
                         [attr.maxlength]="control.maxLength ?? null"
                         [placeholder]="control.placeholder || ''"
-                        [disabled]="isControlDisabled(control)"
+                        [disabled]="fieldDisabled"
                         [readOnly]="control.readOnly === true"
-                        [ngModel]="controlTextValue(control)"
+                        [ngModel]="field.value"
                         (ngModelChange)="updateControlValue(control, $event)"
                       ></textarea>
                     } @else if (control.kind === 'table') {
                       <table class="form-flow__table">
                         <tbody>
-                          @for (row of tableRows(control); track row.id ?? row.label) {
+                          @for (row of field.rows!; track row.id ?? row.label) {
                             <tr [attr.data-palette]="row.palette ?? null"><th scope="row">{{ row.label | i18n }}</th>
                               <td><span [class.form-flow__table-badge]="!!row.badgeTone" [class.form-flow__table-badge--danger]="row.badgeTone === 'danger'">@if (row.icon) { <mat-icon>{{ row.icon }}</mat-icon> }{{ row.value | i18n }}</span>
                                 @if (row.actions?.length) {
@@ -359,64 +363,65 @@
                         @if (control.label) {
                           <h4>{{ control.label }}</h4>
                         }
-                        <p>{{ summaryValue(control) }}</p>
+                        @let text = field.liveSummary ? summaryValue(control) : field.summary;
+                        <p>{{ text || view.emptyLabel || ('not.set' | i18n) }}</p>
                       </article>
                     } @else if (control.kind === 'date') {
                       <app-date-input
                         class="form-flow__date-input"
-                        [model]="dateInputModel(control)"
-                        [ngModel]="dateControlValue(control)"
-                        (ngModelChange)="updateDateControlValue(control, $event)"
+                        [model]="field.date!"
+                        [ngModel]="field.dateValue"
+                        (ngModelChange)="updateControlValue(control, $event)"
                       ></app-date-input>
                     } @else if (control.kind === 'location') {
                       <app-location-input
                         class="form-flow__location-input"
-                        [config]="locationConfig(control)"
-                        [readOnly]="isControlDisabled(control)"
-                        [ngModel]="controlTextValue(control)"
+                        [config]="field.location!"
+                        [readOnly]="fieldDisabled"
+                        [ngModel]="field.value"
                         (ngModelChange)="updateControlValue(control, $event)"
                       ></app-location-input>
                     } @else if (control.kind === 'link') {
                       <app-link-input
                         class="form-flow__link-input"
-                        [config]="linkConfig(control)"
-                        [readOnly]="isControlDisabled(control)"
-                        [ngModel]="controlTextValue(control)"
+                        [config]="field.link!"
+                        [readOnly]="fieldDisabled"
+                        [ngModel]="field.value"
                         (ngModelChange)="updateControlValue(control, $event)"
                       ></app-link-input>
                     } @else if (customControls.renderers[control.kind]) {
-                      <ng-container [formFlowControl]="customControlContext(control)" [controlInjector]="controlInjector" />
+                      <ng-container [formFlowControl]="field.context!" [controlInjector]="controlInjector" />
                     } @else {
                       <label class="form-flow__label" [for]="controlIdPrefix + '-' + stepIndex + '-' + controlIndex">
                         <span>{{ control.label }}@if (control.required) { <strong>*</strong> }</span>
                       </label>
                       <input
                         [id]="controlIdPrefix + '-' + stepIndex + '-' + controlIndex"
-                        [type]="inputType(control)"
+                        [type]="control.kind === 'number' ? 'number' : 'text'"
                         [attr.min]="control.min ?? null"
                         [attr.max]="control.max ?? null"
                         [attr.minlength]="control.minLength ?? null"
                         [attr.step]="control.step ?? null"
                         [attr.maxlength]="control.maxLength ?? null"
                         [placeholder]="control.placeholder || ''"
-                        [disabled]="isControlDisabled(control)"
+                        [disabled]="fieldDisabled"
                         [readOnly]="control.readOnly === true"
-                        [ngModel]="control.kind === 'number' ? controlNumberValue(control) : controlTextValue(control)"
+                        [ngModel]="field.value"
                         (ngModelChange)="updateControlValue(control, $event)"
                       />
                     }
-                    @if (accessoryMenuConfig(control)) {
+                    @if (field.accessory; as menu) {
                       <app-menu
                         class="form-flow__control-accessory"
-                        [kind]="accessoryMenuKind(control)"
-                        [layout]="accessoryMenuLayout(control)"
-                        [title]="accessoryMenuTitle(control)"
-                        [trigger]="accessoryMenuTrigger(control)"
-                        [model]="accessoryMenuModel(control)"
-                        [items]="accessoryMenuItems(control)"
-                        [panelMode]="accessoryMenuPanelMode(control)"
+                        [kind]="menu.kind"
+                        [layout]="menu.layout"
+                        [title]="menu.title"
+                        [trigger]="menu.trigger"
+                        [model]="menu.model"
+                        [items]="menu.items"
+                        [panelMode]="menu.panelMode"
                         (itemSelect)="emitControlAction(control, $event)"
-                        [closeOnSelect]="accessoryMenuCloseOnSelect(control)"
+                        [closeOnSelect]="menu.closeOnSelect"
                       ></app-menu>
                     }
                     @if (validationError) {
@@ -433,52 +438,57 @@
             </section>
           }
 
-          @if (hasSummaryPage()) {
+          @if (view.hasSummary) {
             <section
               class="form-flow__slide form-flow__slide--summary"
-              [class.is-active]="isSummaryPage()"
-              [class.is-missing]="totalMissingRequiredCount() > 0"
-              [attr.aria-hidden]="isSummaryPage() ? null : 'true'"
-              [attr.inert]="isSummaryPage() ? null : ''"
-              [attr.aria-label]="summaryTitle()"
+              [class.is-active]="view.summary"
+              [class.is-missing]="view.totalMissing > 0"
+              [attr.aria-hidden]="view.summary ? null : 'true'"
+              [attr.inert]="view.summary ? null : ''"
+              [attr.aria-label]="view.summaryTitle || ('form.summary.title' | i18n)"
             >
               <div class="form-flow__slide-inner">
               <div class="form-flow__summary-head">
                 <mat-icon>{{ model.summary?.icon || 'fact_check' }}</mat-icon>
                 <div>
-                  <h3>{{ summaryTitle() }}</h3>
+                  <h3>{{ view.summaryTitle || ('form.summary.title' | i18n) }}</h3>
                   @if (model.summary?.subtitle) {
                     <p>{{ model.summary?.subtitle }}</p>
                   }
                 </div>
               </div>
 
+              @let empty = view.emptyLabel || ('not.set' | i18n);
               <div class="form-flow__summary-panels">
-                @for (step of pages(); track step.id) {
-                  <article class="form-flow__summary-panel" [class.is-missing]="isStepMissingRequired(step)">
+                @for (step of view.pages; track step.id; let stepIndex = $index) {
+                  <article class="form-flow__summary-panel" [class.is-missing]="fieldSteps[stepIndex].missing > 0">
                     <header>
                       @if (step.icon) {
                         <mat-icon>{{ step.icon }}</mat-icon>
                       }
                       <h4>{{ step.title }}</h4>
                     </header>
-                    @let controls = summaryControls(step);
-                    @if (controls.length > 0) {
+                    @if (fieldSteps[stepIndex].summaryFields.length) {
                       <dl>
-                        @for (control of controls; track control.id) {
-                          <div [class.is-empty]="isSummaryValueEmpty(control)">
-                            <dt>
-                              <span>{{ summaryLabel(control) }}</span>
-                              @if (control.required) {
-                                <small>{{ 'required' | i18n }}</small>
-                              }
-                            </dt>
-                            <dd>{{ summaryValue(control) }}</dd>
-                          </div>
+                        @for (entry of fieldSteps[stepIndex].summaryFields; track entry.control.id) {
+                          @let control = entry.control;
+                          @let field = fieldSteps[stepIndex].controls[entry.index];
+                          @let value = field.liveSummary ? summaryValue(control, empty) : (field.summary || empty);
+                          @if (model.summary?.includeEmpty || value.length) {
+                            <div [class.is-empty]="!value || value === empty || value === control.summary?.emptyLabel">
+                              <dt>
+                                <span>{{ field.summaryLabel }}</span>
+                                @if (control.required) {
+                                  <small>{{ 'required' | i18n }}</small>
+                                }
+                              </dt>
+                              <dd>{{ value }}</dd>
+                            </div>
+                          }
                         }
                       </dl>
                     } @else {
-                      <p class="form-flow__summary-empty">{{ summaryEmptyLabel() }}</p>
+                      <p class="form-flow__summary-empty">{{ empty }}</p>
                     }
                   </article>
                 }
@@ -489,8 +499,8 @@
         </div>
       </main>
 
-      @if (isCarouselLayout()) {
-        @if (activeStepHasCardHeader()) {
+      @if (view.carousel) {
+        @if (view.cardHeader) {
           <div class="form-flow__carousel-progress-slot">
             <ng-container [ngTemplateOutlet]="progressControls"></ng-container>
           </div>
@@ -499,14 +509,14 @@
       }
     </div>
 
-    @if (!isGroupedLayout()) {
-    <footer [attr.inert]="loading || preparing() ? '' : null" [attr.aria-hidden]="loading || preparing() ? 'true' : null" class="form-flow__footer" [class.form-flow__footer--carousel]="isCarouselLayout()">
-      @if (!isCarouselLayout()) {
+    @if (!view.grouped) {
+    <footer [attr.inert]="view.busy ? '' : null" [attr.aria-hidden]="view.busy ? 'true' : null" class="form-flow__footer" [class.form-flow__footer--carousel]="view.carousel">
+      @if (!view.carousel) {
         <button
           type="button"
           class="form-flow__nav form-flow__nav--prev"
           data-motion="none"
-          [disabled]="isDisabled() || visiblePageIndex() <= 0"
+          [disabled]="view.disabled || view.index <= 0"
           (click)="goPrevious($event)"
           [attr.aria-label]="'form.step.previous.aria' | i18n"
         >
@@ -514,46 +524,46 @@
         </button>
       }
       <div class="form-flow__dots" [attr.aria-label]="'form.steps.aria' | i18n">
-        @for (step of pages(); track step.id; let index = $index) {
+        @for (step of view.pages; track step.id; let index = $index) {
           <button
             type="button"
-            [class.is-active]="isPageActive(index)"
-            [class.is-missing]="isStepMissingRequired(step)"
-            [attr.aria-current]="isPageActive(index) ? 'step' : null"
+            [class.is-active]="view.index === index"
+            [class.is-missing]="fieldSteps[index].missing > 0"
+            [attr.aria-current]="view.index === index ? 'step' : null"
             [attr.aria-label]="step.title"
-            [disabled]="isDisabled() || isForwardNavigationBlocked(index)"
+            [disabled]="view.disabled || (view.blocked && index > view.index)"
             (click)="goToPage(index, $event)"
           ></button>
         }
-        @if (hasSummaryPage()) {
+        @if (view.hasSummary) {
           <button
             type="button"
-            [class.is-active]="isSummaryPage()"
-            [class.is-missing]="totalMissingRequiredCount() > 0"
-            [attr.aria-current]="isSummaryPage() ? 'step' : null"
-            [attr.aria-label]="summaryTitle()"
-            [disabled]="isDisabled() || isForwardNavigationBlocked(pages().length)"
-            (click)="goToPage(pages().length, $event)"
+            [class.is-active]="view.summary"
+            [class.is-missing]="view.totalMissing > 0"
+            [attr.aria-current]="view.summary ? 'step' : null"
+            [attr.aria-label]="view.summaryTitle || ('form.summary.title' | i18n)"
+            [disabled]="view.disabled || view.blocked"
+            (click)="goToPage(view.pages.length, $event)"
           ></button>
         }
       </div>
-      @if (!isCarouselLayout()) {
+      @if (!view.carousel) {
         <button
           type="button"
           class="form-flow__nav form-flow__nav--next" data-guide-field="form-navigation"
           data-motion="none"
-          [class.is-blocked]="nextStepBlocked()"
-          [disabled]="isDisabled() || visiblePageIndex() >= totalPageCount() - 1 || nextStepBlocked()"
+          [class.is-blocked]="view.blocked"
+          [disabled]="view.disabled || view.index >= view.count - 1 || view.blocked"
           (click)="goNext($event)"
-          [attr.aria-label]="nextStepBlocked() ? ('form.step.required.description' | i18n) : ('next.step' | i18n)"
-          [attr.title]="nextStepBlocked() ? currentMissingRequiredCount() + ' required field missing' : ('next.step' | i18n)"
+          [attr.aria-label]="view.blocked ? ('form.step.required.description' | i18n) : ('next.step' | i18n)"
+          [attr.title]="view.blocked ? view.missing + ' required field missing' : ('next.step' | i18n)"
         >
           <mat-icon>chevron_right</mat-icon>
         </button>
       }
     </footer>
     }
-  } @else if (!loading && !preparing()) {
+  } @else if (!view.busy) {
     <article class="form-flow__empty">
       <mat-icon>dynamic_form</mat-icon>
       <h3>{{ 'form.empty.description' | i18n }}</h3>

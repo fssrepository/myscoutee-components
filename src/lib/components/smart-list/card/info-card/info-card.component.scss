@@ -1,3 +1,4 @@
+@use '../../../../../../styles/viewport' as ui;
 @use '../../../../../../styles/_badge-colors' as badgeColors;
 @use '../../../../../../styles/_info-card-surfaces' as surfaces;
 @use '../../../../../../styles/_media-badge' as mediaBadge;
@@ -10,17 +11,8 @@
   max-width: 100%;
   min-width: 0;
   box-sizing: border-box;
-}
-
-@media (min-width: 761px) {
-  :host {
-    align-self: stretch;
-    height: 100%;
-  }
-
-  .ui-info-card {
-    min-height: 100%;
-  }
+  align-self: stretch;
+  height: 100%;
 }
 
 :host(.form-flow__step-info-card) .ui-info-card {
@@ -31,6 +23,7 @@
 
 .ui-info-card {
   --ui-info-card-accent-hue: 210;
+  min-height: 100%;
   position: relative;
   display: grid;
   grid-auto-rows: max-content;
@@ -52,10 +45,6 @@
   touch-action: pan-y;
 }
 
-.ui-info-card--menu-open {
-  z-index: 24;
-}
-
 .ui-info-card--clickable {
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
@@ -71,8 +60,7 @@
 
 .ui-info-card--clickable::after,
 .asset-occupancy-badge::after,
-.experience-action-btn::after,
-.ui-info-card__menu-action::after {
+.experience-action-btn::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -101,8 +89,7 @@
 
 .ui-info-card--clickable:active::after,
 button.asset-occupancy-badge:active::after,
-.experience-action-btn:active::after,
-.ui-info-card__menu-action:active::after {
+.experience-action-btn:active::after {
   animation: ui-info-card-press-wave 0.42s ease-out;
 }
 
@@ -852,7 +839,7 @@ button.ui-info-card__overlay-action:has(> .ui-info-card__overlay-chevron) {
 }
 
 .ui-info-card__overlay-action--tone-full.ui-info-card__overlay-action--badge {
-  @include badgeColors.tone(full);
+  @include badgeColors.tone('full');
 }
 
 .ui-info-card__overlay-action--tone-stage.ui-info-card__overlay-action--badge {
@@ -884,23 +871,23 @@ button.ui-info-card__overlay-action:has(> .ui-info-card__overlay-chevron) {
 }
 
 .ui-info-card__overlay-action--tone-stage-active.ui-info-card__overlay-action--badge {
-  @include badgeColors.tone(stage-active);
+  @include badgeColors.tone('stage-active');
 }
 
 .ui-info-card__overlay-action--tone-stage-scheduled.ui-info-card__overlay-action--badge {
-  @include badgeColors.tone(stage-scheduled);
+  @include badgeColors.tone('stage-scheduled');
 }
 
 .ui-info-card__overlay-action--tone-stage-blocked.ui-info-card__overlay-action--badge {
-  @include badgeColors.tone(stage-blocked);
+  @include badgeColors.tone('stage-blocked');
 }
 
 .ui-info-card__overlay-action--tone-stage-start.ui-info-card__overlay-action--badge {
-  @include badgeColors.tone(stage-start);
+  @include badgeColors.tone('stage-start');
 }
 
 .ui-info-card__overlay-action--tone-stage-review.ui-info-card__overlay-action--badge {
-  @include badgeColors.tone(stage-review);
+  @include badgeColors.tone('stage-review');
 }
 
 .ui-info-card__overlay-action--bottom-end.ui-info-card__overlay-action--badge {
@@ -919,28 +906,28 @@ button.ui-info-card__overlay-action:has(> .ui-info-card__overlay-chevron) {
 }
 
 .ui-info-card__overlay-action--tone-stage-finalized.ui-info-card__overlay-action--badge {
-  @include badgeColors.tone(stage-finalized);
+  @include badgeColors.tone('stage-finalized');
 }
 
 .ui-info-card__overlay-action--tone-stage-suspended.ui-info-card__overlay-action--badge {
-  @include badgeColors.tone(stage-suspended);
+  @include badgeColors.tone('stage-suspended');
 }
 
 .ui-info-card__overlay-action--tone-public.ui-info-card__overlay-action--badge {
-  @include badgeColors.tone(public);
+  @include badgeColors.tone('public');
   box-shadow: 0 7px 16px rgba(35, 89, 149, 0.18);
 }
 
 .ui-info-card__overlay-action--tone-inactive {
-  @include badgeColors.tone(inactive);
+  @include badgeColors.tone('inactive');
 }
 
 .ui-info-card__overlay-action--tone-review {
-  @include badgeColors.tone(review);
+  @include badgeColors.tone('review');
 }
 
 .ui-info-card__overlay-action--tone-blocked {
-  @include badgeColors.tone(blocked);
+  @include badgeColors.tone('blocked');
 }
 
 .ui-info-card__overlay-action--layout-badge-with-leading-accessory.ui-info-card__overlay-action--tone-blocked {
@@ -959,7 +946,7 @@ button.ui-info-card__overlay-action:has(> .ui-info-card__overlay-chevron) {
 }
 
 .ui-info-card__overlay-action--tone-deleted {
-  @include badgeColors.tone(deleted);
+  @include badgeColors.tone('deleted');
 }
 
 .ui-info-card__overlay-action--tone-selected.ui-info-card__overlay-action--toggle {
@@ -1044,20 +1031,6 @@ button.ui-info-card__overlay-action:has(> .ui-info-card__overlay-chevron) {
   align-items: center;
 }
 
-.ui-info-card__actions .app-menu-host--trigger-icon .app-menu__trigger--layout-icon {
-  width: 28px;
-  height: 28px;
-  min-width: 28px;
-  min-height: 28px;
-}
-
-.ui-info-card__actions .app-menu-host--trigger-icon .app-menu__trigger--layout-icon .mat-icon {
-  width: 15px;
-  height: 15px;
-  font-size: 15px;
-  line-height: 15px;
-}
-
 .ui-info-card__menu-trigger {
   position: relative;
   z-index: 31;
@@ -1107,10 +1080,6 @@ button.ui-info-card__overlay-action:has(> .ui-info-card__overlay-chevron) {
   transform: rotate(90deg);
 }
 
-.ui-info-card__menu-trigger:hover {
-  transform: none;
-}
-
 .ui-info-card__menu-counter {
   top: -7px;
   right: -7px;
@@ -1118,93 +1087,11 @@ button.ui-info-card__overlay-action:has(> .ui-info-card__overlay-chevron) {
   pointer-events: none;
 }
 
-.ui-info-card__menu-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 29;
-  border: 0;
-  margin: 0;
-  padding: 0;
-  background: transparent;
-}
-
-.ui-info-card__menu {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 6px);
-  z-index: 30;
-  min-width: 220px;
-  max-width: min(300px, 70vw);
-  border: 1px solid rgba(42, 67, 101, 0.24);
-  border-radius: 12px;
-  background: #fff;
-  box-shadow: 0 16px 34px rgba(14, 30, 52, 0.22);
-  padding: 0.36rem;
-  display: grid;
-  gap: 0.18rem;
-}
-
-.ui-info-card__menu--open-up {
-  top: auto;
-  bottom: calc(100% + 6px);
-}
-
 .asset-occupancy-badge.asset-occupancy-badge-full {
   background: linear-gradient(180deg, #b84f4f 0%, #963636 100%);
   box-shadow:
     0 5px 10px rgba(72, 24, 24, 0.34),
     inset 0 0 0 1px rgba(111, 38, 38, 0.6);
-}
-
-.ui-info-card__menu-title {
-  margin: 0 0 0.1rem;
-  padding: 0.34rem 0.46rem 0.42rem;
-  border-bottom: 1px solid rgba(37, 64, 101, 0.14);
-  color: #203a5f;
-  font-size: 0.78rem;
-  font-weight: 800;
-  line-height: 1.22;
-  word-break: break-word;
-}
-
-.ui-info-card__menu-action {
-  width: 100%;
-  border: 0;
-  border-radius: 9px;
-  background: transparent;
-  color: #1f3659;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.42rem;
-  padding: 0.42rem 0.5rem;
-  font-size: 0.8rem;
-  font-weight: 700;
-  cursor: pointer;
-  text-align: left;
-}
-
-.ui-info-card__menu-action .mat-icon {
-  width: 16px;
-  height: 16px;
-  font-size: 16px;
-  line-height: 16px;
-}
-
-.ui-info-card__menu-action--accent {
-  color: #975316;
-}
-
-.ui-info-card__menu-action--review {
-  background: rgba(255, 241, 215, 0.82);
-  color: #8b5713;
-}
-
-.ui-info-card__menu-action--warning {
-  color: #8c5a19;
-}
-
-.ui-info-card__menu-action--destructive {
-  color: #9c3043;
 }
 
 .ui-info-card__footer-chips {
@@ -1358,10 +1245,6 @@ button.ui-info-card__footer-chip {
     filter: saturate(1.05);
   }
 
-  .ui-info-card__menu-action:hover {
-    background: rgba(230, 238, 248, 0.72);
-  }
-
   button.ui-info-card__overlay-action--layout-avatar-metric:hover {
     box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.84), 0 12px 24px rgba(12, 25, 42, 0.32);
     filter: brightness(1.03);
@@ -1399,48 +1282,21 @@ button.asset-occupancy-badge:focus-visible {
   box-shadow: 0 3px 8px rgba(19, 39, 68, 0.18);
 }
 
-@media (max-width: 760px) {
+@include ui.mobile {
+  :host {
+    align-self: auto;
+    height: auto;
+  }
+
+  .ui-info-card {
+    min-height: auto;
+  }
+
   .ui-info-card__head {
     grid-template-columns: auto minmax(0, 1fr) auto;
     row-gap: 0.32rem;
   }
 
-  .ui-info-card__menu {
-    position: fixed;
-    left: 50%;
-    right: auto;
-    top: auto;
-    bottom: env(safe-area-inset-bottom, 0px);
-    width: min(100vw - 1.6rem, 27rem);
-    min-width: 0;
-    max-width: calc(100vw - 1.6rem);
-    max-height: min(70vh, 32rem);
-    overflow-y: auto;
-    padding: 0.45rem;
-    border-radius: 14px 14px 0 0;
-    box-shadow: 0 22px 48px rgba(11, 24, 43, 0.32);
-    transform: translate(-50%, 0);
-  }
-
-  .ui-info-card__menu-title {
-    padding: 0.52rem 0.56rem 0.56rem;
-    font-size: 0.9rem;
-  }
-
-  .ui-info-card__menu-action {
-    min-height: 42px;
-    padding: 0.55rem 0.58rem;
-    border-radius: 11px;
-    font-size: 0.92rem;
-    gap: 0.5rem;
-  }
-
-  .ui-info-card__menu-action .mat-icon {
-    width: 18px;
-    height: 18px;
-    font-size: 18px;
-    line-height: 18px;
-  }
 }
 
 .ui-info-card__image-progress {
@@ -1450,19 +1306,19 @@ button.asset-occupancy-badge:focus-visible {
 }
 
 .ui-info-card__overlay-action--tone-orange.ui-info-card__overlay-action--badge {
-  @include badgeColors.tone(orange);
+  @include badgeColors.tone('orange');
 }
 
 .ui-info-card__overlay-action--tone-teal.ui-info-card__overlay-action--badge {
-  @include badgeColors.tone(teal);
+  @include badgeColors.tone('teal');
 }
 
 .ui-info-card__overlay-action--tone-purple.ui-info-card__overlay-action--badge {
-  @include badgeColors.tone(purple);
+  @include badgeColors.tone('purple');
 }
 
 .ui-info-card__overlay-action--tone-danger.ui-info-card__overlay-action--badge {
-  @include badgeColors.tone(danger);
+  @include badgeColors.tone('danger');
 }
 
 .ui-info-card__selection {
@@ -1477,12 +1333,6 @@ button.asset-occupancy-badge:focus-visible {
 }
 .ui-info-card__selection:disabled { cursor: default; opacity: 0.65; }
 .ui-info-card__selection .mat-icon { width: 18px; height: 18px; font-size: 18px; line-height: 18px; }
-
-.ui-info-card__menu-action--share {
-  background: linear-gradient(180deg, #eefcfd 0%, #ddf2f5 100%);
-  border-color: #abd9df;
-  color: #216f7a;
-}
 
 @each $tone in 'green', 'amber', 'slate', 'violet' {
   .ui-info-card__overlay-action--tone-#{$tone}.ui-info-card__overlay-action--badge {

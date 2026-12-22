@@ -1,60 +1,59 @@
-@if (isBarKind) {
+@if (kind === 'bar') {
   <div
     class="app-indicator app-indicator--bar"
-    [class.is-state-scrolling]="isScrollingState"
-    [class.is-state-loading]="isLoadingState"
-    [class.is-state-loading-overdue]="isLoadingOverdueState"
-    [class.is-state-inactive]="isInactiveState"
-    [class.is-state-error]="isErrorState"
+    [class.is-state-scrolling]="state === 'scrolling'"
+    [class.is-state-loading]="state === 'loading'"
+    [class.is-state-loading-overdue]="state === 'loading-overdue'"
+    [class.is-state-inactive]="state === 'inactive'"
+    [class.is-state-error]="state === 'error'"
   >
-    <span class="app-indicator__bar-fill" [style.transform]="progressTransform()"></span>
-    <span class="app-indicator__bar-loading" [class.is-timed]="isTimedBar" [style.transform]="progressTransform()"></span>
+    <span class="app-indicator__bar-fill" [style.transform]="progressTransform"></span>
+    <span class="app-indicator__bar-loading" [class.is-timed]="isTimed" [style.transform]="progressTransform"></span>
   </div>
-} @else if (isPillBarKind) {
+} @else if (kind === 'pill-bar') {
   <div class="app-indicator app-indicator--pill-bar">
     <span class="app-indicator__pill-bar-track" aria-hidden="true"></span>
     <span class="app-indicator__pill-bar-segments" aria-hidden="true"></span>
-    <span class="app-indicator__pill-bar-fill" [style.transform]="progressTransform()"></span>
+    <span class="app-indicator__pill-bar-fill" [style.transform]="progressTransform"></span>
   </div>
-} @else if (isLoadRingKind) {
+} @else if (kind === 'load-ring') {
   <span
     class="app-indicator app-indicator--load-ring"
-    [class.is-state-loading]="isLoadingState"
-    [class.is-state-success]="isSuccessState"
+    [class.is-state-loading]="state === 'loading'"
+    [class.is-state-success]="state === 'success'"
   >
     <svg viewBox="0 0 58 58" class="app-indicator__load-ring-svg">
       <circle class="app-indicator__load-ring-track" cx="29" cy="29" r="25"></circle>
       <circle
         class="app-indicator__load-ring-progress"
-        [class.is-timed]="isTimedLoadRing"
-        [style.--app-indicator-progress-start]="resolvedPerimeter"
+        [class.is-timed]="isTimed"
         cx="29"
         cy="29"
         r="25"
         pathLength="100"
-        [attr.stroke-dasharray]="resolvedPerimeter"
-        [attr.stroke-dashoffset]="loadRingDashOffset()"
+        stroke-dasharray="100"
+        [attr.stroke-dashoffset]="loadRingDashOffset"
       ></circle>
     </svg>
-    @if (isTimedLoadRing) {
+    @if (isTimed) {
       <span class="app-indicator__load-ring-half"><span></span></span>
       <span class="app-indicator__load-ring-half app-indicator__load-ring-half--second"><span></span></span>
       <span class="app-indicator__load-ring-cap app-indicator__load-ring-cap--start"></span>
       <span class="app-indicator__load-ring-cap"></span>
     }
   </span>
-} @else if (isSpinnerRingKind) {
+} @else if (kind === 'spinner-ring') {
   <span class="app-indicator app-indicator--spinner-ring">
     <svg viewBox="0 0 44 44" class="app-indicator__spinner-ring-svg">
       <circle class="app-indicator__spinner-ring-track" cx="22" cy="22" r="17"></circle>
       <circle class="app-indicator__spinner-ring-progress" cx="22" cy="22" r="17"></circle>
     </svg>
   </span>
-} @else if (isActionRingKind) {
-  <span class="app-indicator app-indicator--action-ring" [style.visibility]="actionSizeReady() ? null : 'hidden'">
+} @else if (kind === 'action-ring') {
+  <span class="app-indicator app-indicator--action-ring" [style.visibility]="actionSizeReady ? null : 'hidden'">
     <svg
-      [attr.viewBox]="isActionPathShape ? actionButtonViewBox() : '0 0 ' + actionCircleSize() + ' ' + actionCircleSize()"
-      [attr.preserveAspectRatio]="isActionPathShape ? 'none' : null"
+      [attr.viewBox]="geometry.viewBox"
+      [attr.preserveAspectRatio]="geometry.path ? 'none' : null"
       class="app-indicator__action-ring-svg"
     >
       <defs>
@@ -71,33 +70,33 @@
           <stop offset="100%" stop-color="rgb(47, 111, 214)"></stop>
         </linearGradient>
       </defs>
-      @if (isActionPathShape) {
+      @if (geometry.path) {
         <path
           class="app-indicator__action-ring-track"
-          [attr.d]="actionButtonPath()"
+          [attr.d]="geometry.path"
         ></path>
         <path
           class="app-indicator__action-ring-progress"
-          [class.is-loading]="isLoadingState"
-          [attr.d]="actionButtonPath()"
+          [class.is-loading]="state === 'loading'"
+          [attr.d]="geometry.path"
           pathLength="100"
-          [attr.stroke]="actionProgressStroke()"
-          [attr.stroke-dasharray]="resolvedPerimeter"
-          [attr.stroke-dashoffset]="actionRingDashOffset()"
+          [attr.stroke]="actionProgressStroke"
+          stroke-dasharray="100"
+          [attr.stroke-dashoffset]="actionRingDashOffset"
         ></path>
       } @else {
         <circle class="app-indicator__action-ring-track"
-          [attr.cx]="actionCircleSize() / 2" [attr.cy]="actionCircleSize() / 2" [attr.r]="actionCircleSize() * 15 / 34"></circle>
+          [attr.cx]="geometry.center" [attr.cy]="geometry.center" [attr.r]="geometry.radius"></circle>
         <circle
           class="app-indicator__action-ring-progress app-indicator__action-ring-progress--circle"
-          [class.is-loading]="isLoadingState"
-          [attr.cx]="actionCircleSize() / 2"
-          [attr.cy]="actionCircleSize() / 2"
-          [attr.r]="actionCircleSize() * 15 / 34"
+          [class.is-loading]="state === 'loading'"
+          [attr.cx]="geometry.center"
+          [attr.cy]="geometry.center"
+          [attr.r]="geometry.radius"
           pathLength="100"
-          [attr.stroke]="actionProgressStroke()"
-          [attr.stroke-dasharray]="resolvedPerimeter"
-          [attr.stroke-dashoffset]="actionRingDashOffset()"
+          [attr.stroke]="actionProgressStroke"
+          stroke-dasharray="100"
+          [attr.stroke-dashoffset]="actionRingDashOffset"
         ></circle>
       }
     </svg>

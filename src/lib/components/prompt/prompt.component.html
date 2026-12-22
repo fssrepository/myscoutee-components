@@ -1,4 +1,4 @@
-@if (visible) {
+@if (content; as promptModel) {
   <section
     class="ui-prompt"
     [class.ui-prompt--top]="promptModel.position !== 'bottom'"
@@ -13,20 +13,20 @@
     <div class="ui-prompt__panel">
       @if (promptModel.icon; as icon) {
         <span class="ui-prompt__icon">
-          @if (iconSource(icon); as src) {
+          @if (icon.kind === 'image' && icon.src) {
             <img
               class="ui-prompt__image"
-              [src]="src"
-              [alt]="iconAlt(icon)"
+              [src]="icon.src"
+              [alt]="icon.alt ?? ''"
               width="40"
               height="40"
             />
-          } @else if (iconName(icon); as name) {
+          } @else if (icon.kind === 'material' && icon.name) {
             <mat-icon
               class="ui-prompt__material-icon"
-              [attr.aria-label]="iconAriaLabel(icon)"
-              [attr.aria-hidden]="iconAriaLabel(icon) ? null : 'true'"
-            >{{ name }}</mat-icon>
+              [attr.aria-label]="iconAriaLabel"
+              [attr.aria-hidden]="iconAriaLabel ? null : 'true'"
+            >{{ icon.name }}</mat-icon>
           }
         </span>
       }
@@ -46,18 +46,18 @@
             type="button"
             class="ui-prompt__primary"
             [class.ui-prompt__primary--compact-mobile]="actionModel.icon"
-            [disabled]="actionDisabled(actionModel)"
-            [attr.aria-label]="actionAriaLabel(actionModel)"
+            [disabled]="actionDisabled"
+            [attr.aria-label]="actionAriaLabel"
             (click)="emitAction(actionModel, $event)"
           >
             @if (actionModel.icon) {
               <mat-icon>{{ actionModel.icon }}</mat-icon>
             }
-            <span class="ui-prompt__primary-label">{{ actionLabel(actionModel) }}</span>
+            <span class="ui-prompt__primary-label">{{ actionLabel }}</span>
           </button>
         }
 
-        @if (dismissible) {
+        @if (promptModel.dismissible !== false) {
           <button
             type="button"
             class="ui-prompt__close"

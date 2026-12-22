@@ -1,5 +1,5 @@
 @if (card) {
-  <article [ngClass]="rootClassList()">
+  <article class="experience-item-card ui-warp-image-card" [class]="toneClass">
     <div class="ui-warp-image-card__headline">
       <span class="ui-warp-image-card__index">{{ card.index }}</span>
       <div class="ui-warp-image-card__copy">
@@ -7,7 +7,8 @@
         <p>{{ card.messageKey | i18n: card.message }}</p>
       </div>
     </div>
-    <div class="ui-warp-image-card__visual" [ngStyle]="visualStyle()" aria-hidden="true">
+    <div class="ui-warp-image-card__visual" [style.--warp-image-slice-x]="card.sliceX ?? '0%'"
+      [style.--warp-image-slice-y]="card.sliceY ?? '0%'" aria-hidden="true">
       <div class="ui-warp-image-card__visual-image" [appLazyBgImage]="card.imageUrl || fallbackImageUrl"
         [appLazyImagePriority]="imagePriority"
         [appLazyImageRetainLoaded]="true">

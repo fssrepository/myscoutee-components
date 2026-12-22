@@ -2,9 +2,18 @@ import { describe, expect, it } from 'vitest';
 
 import { type AppMenuItem, appMenuAlertCounter } from '../../../public-api';
 import { buildTabbedMenuGroups } from './menu-option-groups';
-import { appMenuCounterLabel, appMenuCounterVisible, appMenuTriggerIcon, appMenuTriggerTrailingIcon } from './menu-summary';
+import { appMenuGuideItemIds, appMenuModelSummary, appMenuCounterLabel, appMenuCounterVisible, appMenuVisibleCounterLabel, appMenuTriggerIcon, appMenuTriggerTrailingIcon } from './menu-summary';
 
 describe('shared trigger and panel presentation', () => {
+  it('uses the same live value for visibility and the capped counter label', () => {
+    const value = vi.fn().mockReturnValueOnce(7).mockReturnValueOnce(0).mockReturnValueOnce(' +3 ');
+    const counter = { value, max: 5 };
+    expect(appMenuVisibleCounterLabel(counter)).toBe('5+');
+    expect(appMenuVisibleCounterLabel(counter)).toBe('');
+    expect(appMenuVisibleCounterLabel(counter)).toBe('+3');
+    expect(value).toHaveBeenCalledTimes(3);
+  });
+
   it('retains live counters, configured maxima, empty values and nonnumeric badges', () => {
     let value = 101;
     const counter = { value: () => value, max: 50 };
@@ -78,4 +87,32 @@ describe('appMenuAlertCounter', () => {
     expect(label).toHaveBeenCalledTimes(2);
   });
 
+});
+
+describe('menu groups', () => {
+  it('uses the same nested choices for summaries, live counters and guides', () => {
+    let count = 2;
+    const shared = { id: 'one', guideId: 'item', label: 'First', value: { id: 1 },
+      counterTone: 'alert' as const, counter: () => count };
+    const model = {
+      valueKey: 'id', summary: { maxLabels: 2 },
+      groups: [{ id: 'root', items: [
+        { id: 'branch', model: { groups: [{ id: 'nested', items: [shared] }] } },
+        { id: 'other', items: [shared, { id: 'two', label: 'Second', value: { id: 2 } }] }
+      ] }]
+    };
+    expect(appMenuModelSummary(model, { value: [{ id: 1 }, { id: 2 }] }))
+      .toEqual({ label: 'First, Second', selectedCount: 2, counter: null });
+    expect(appMenuGuideItemIds([], model).split('\n')).toEqual(['branch', 'item', 'other', 'two']);
+    expect(appMenuAlertCounter([], model)).toEqual({ value: 2, max: 99 });
+    count = 5;
+    expect(appMenuAlertCounter([], model)).toEqual({ value: 5, max: 99 });
+  });
+
+  it('does not drop the children of distinct branches sharing a guide ID', () => {
+    const branches = ['first', 'second'].map(id => ({
+      id, guideId: 'parent', items: [{ id: id + '-child' }]
+    }));
+    expect(appMenuGuideItemIds(branches).split('\n')).toEqual(['parent', 'first-child', 'second-child']);
+  });
 });

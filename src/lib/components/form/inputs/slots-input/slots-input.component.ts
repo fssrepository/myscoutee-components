@@ -1,8 +1,8 @@
 import { type SlotTemplate, normalizeSlotTemplates, normalizeSlotOverrideDate, normalizeScheduleFrequency } from '@fssrepository/myscoutee-components/core';
 import { HOROSCOPE_META_BY_SIGN, UiDateUtils } from '@fssrepository/myscoutee-components/foundation';
-import { AppMenuComponent } from '@fssrepository/myscoutee-components/core';
+import { AppMenuComponent, AppMenuDispatcher, AppMenuOutletComponent } from '@fssrepository/myscoutee-components/core';
 import { type AppMenuItem, type AppMenuItemSelectEvent, type AppMenuPalette, type AppMenuTrigger } from '@fssrepository/myscoutee-components/core';
-import { TextCardComponent, type TextCardTone } from '@fssrepository/myscoutee-components/core';
+import { TextCardComponent, type CardMenuConfig, type TextCardTone } from '@fssrepository/myscoutee-components/core';
 import { FormFlowComponent } from '../../flow/form-flow.component';
 import { type FormFlowControlModel, type FormFlowModel } from '@fssrepository/myscoutee-components/core';
 import { PopupComponent } from '@fssrepository/myscoutee-components/core';
@@ -132,6 +132,7 @@ interface SlotScheduleFormValue {
   selector: 'app-slots-input',
   standalone: true,
   imports: [
+    AppMenuOutletComponent,
     CommonModule,
     FormsModule,
     MatIconModule,
@@ -145,6 +146,7 @@ interface SlotScheduleFormValue {
   styleUrl: './slots-input.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [
+    AppMenuDispatcher,
     {
       provide: NG_VALUE_ACCESSOR,
       useExisting: forwardRef(() => SlotsInputComponent),
@@ -160,13 +162,17 @@ export class SlotsInputComponent implements OnChanges, DoCheck, ControlValueAcce
   @Output() readonly overrideSelect = new EventEmitter<SlotOverrideRequest>();
 
   protected slotTemplates: SlotTemplate[] = [];
+  protected summaryRows: { key: string; title: string; meta: string; tone: TextCardTone; menu: CardMenuConfig | null }[] = [];
+  private controlDisabled = false;
   protected showSchedulePopup = false;
+  protected popup: PopupModel<unknown> | null = null;
+  protected flow: FormFlowModel | null = null;
   protected schedulePopupMode: 'create' | 'edit' = 'create';
   protected resolvedConfig: ResolvedSlotsInputConfig = this.resolveConfig();
   protected scheduleFlowValue: SlotScheduleFormValue = this.createScheduleFlowValue();
 
+  protected panel = this.panelState();
   private resolvedConfigSignature = this.buildResolvedConfigSignature(this.resolvedConfig);
-  private scheduleFlowModelCache: { signature: string; model: FormFlowModel } | null = null;
   private scheduleEditIndex: number | null = null;
   private onModelChange: (value: SlotTemplate[]) => void = () => {};
   private onModelTouched: () => void = () => {};
@@ -174,10 +180,8 @@ export class SlotsInputComponent implements OnChanges, DoCheck, ControlValueAcce
   constructor(private readonly cdr: ChangeDetectorRef) {}
 
   ngOnChanges(changes: SimpleChanges): void {
-    if (changes['config']) {
-      this.syncResolvedConfig();
-      this.cdr.markForCheck();
-    }
+    if (changes['config'] && this.syncResolvedConfig()) return;
+    if (changes['config'] || changes['readOnly'] || changes['disabled']) this.updateSummaryRows();
   }
 
   ngDoCheck(): void {
@@ -199,7 +203,9 @@ export class SlotsInputComponent implements OnChanges, DoCheck, ControlValueAcce
   }
 
   setDisabledState(isDisabled: boolean): void {
-    this.readOnly = isDisabled;
+    if (this.controlDisabled === isDisabled) return;
+    this.controlDisabled = isDisabled;
+    this.updateSummaryRows();
     this.cdr.markForCheck();
   }
 
@@ -223,26 +229,26 @@ export class SlotsInputComponent implements OnChanges, DoCheck, ControlValueAcce
     if (!this.canUpdateSlotsConfig()) return;
     this.openSchedulePopup(); this.cdr.markForCheck();
   }
-  protected shouldShowPanel(): boolean {
-    return !this.config.scheduleOnly && (this.canUpdateSlotsConfig() || this.slotsEnabled());
-  }
-
   protected canUpdateSlotsConfig(): boolean {
-    return !this.readOnly && !this.disabled && !this.resolvedConfig.generated;
+    return !this.readOnly && !this.controlDisabled && !this.disabled && !this.resolvedConfig.generated;
   }
 
   protected canConfigureSlotsSeries(): boolean {
     return this.canUpdateSlotsConfig() && (this.config.scheduleOnly === true || this.resolvedConfig.enabled);
   }
 
-  protected slotsEnabled(): boolean {
-    return this.resolvedConfig.enabled;
-  }
-
-  protected slotsPanelSubtitle(): string {
-    return this.slotsEnabled()
-      ? this.resolvedConfig.subtitle
-      : this.slotLabel('slotsDisabledDescription');
+  private panelState() {
+    const editable = this.canUpdateSlotsConfig();
+    const enabled = this.resolvedConfig.enabled;
+    return {
+      visible: !this.config.scheduleOnly && (editable || enabled),
+      editable, enabled,
+      subtitle: this.readOnly || this.controlDisabled ? null
+        : enabled ? this.resolvedConfig.subtitle : this.slotLabel('slotsDisabledDescription'),
+      toggleAria: this.slotLabel('slotsToggleAria'),
+      empty: this.slotLabel('slotsEmpty'),
+      addItems: this.slotSummaryAddMenuItems()
+    };
   }
 
   protected toggleSlotsEnabled(event?: Event): void {
@@ -254,16 +260,36 @@ export class SlotsInputComponent implements OnChanges, DoCheck, ControlValueAcce
     this.setSlotsEnabled(!this.resolvedConfig.enabled);
   }
 
-  protected slotSummaryBaseItems(): SlotTemplate[] {
-    return this.baseSlotTemplates();
+  private updateSummaryRows(): void {
+    this.panel = this.panelState();
+    if (this.showSchedulePopup) {
+      this.popup = this.schedulePopupModel();
+      this.flow = this.scheduleFlowModel();
+    }
+    const editable = this.canConfigureSlotsSeries();
+    const tone = this.slotSummaryCardTone();
+    const palette = this.scheduleFrequencyPalette(this.resolvedConfig.frequency);
+    this.summaryRows = this.baseSlotTemplates().map((slot, index) => {
+      const key = this.slotTrackId(index, slot);
+      const count = this.slotOverrideCount(slot);
+      return {
+        key, tone,
+        title: this.slotTemplateLabel(index),
+        meta: this.slotSummaryWindowLabel(slot, count),
+        menu: editable ? {
+          items: this.slotSummaryMenuItems(count),
+          trigger: { palette, counter: count || null },
+          context: key
+        } : null
+      };
+    });
   }
 
-  protected slotSummaryWindowLabel(slot: SlotTemplate): string {
+  private slotSummaryWindowLabel(slot: SlotTemplate, overrideCount: number): string {
     const start = this.parseDateValue(slot.startAt);
     if (!start) {
       return this.slotLabel('slotsTimePending');
     }
-    const overrideCount = this.slotOverrideCount(slot);
     const overrideSuffix = overrideCount > 0
       ? ` · ${overrideCount} ${overrideCount === 1 ? 'override' : 'overrides'}`
       : '';
@@ -273,7 +299,7 @@ export class SlotsInputComponent implements OnChanges, DoCheck, ControlValueAcce
     return `${this.formatRecurringSlotLabel(start)}${overrideSuffix}`;
   }
 
-  protected slotSummaryCardTone(_slot: SlotTemplate): TextCardTone {
+  private slotSummaryCardTone(): TextCardTone {
     const frequency = this.normalizeFrequency(this.resolvedConfig.frequency);
     if (frequency === 'Daily') {
       return 'green';
@@ -288,11 +314,6 @@ export class SlotsInputComponent implements OnChanges, DoCheck, ControlValueAcce
       return 'gold';
     }
     return 'blue';
-  }
-
-  protected slotSummaryMenuPalette(_slot: SlotTemplate): AppMenuPalette {
-    const frequency = this.normalizeFrequency(this.resolvedConfig.frequency);
-    return this.scheduleFrequencyPalette(frequency);
   }
 
   protected slotOverrideCount(slot: SlotTemplate): number {
@@ -329,11 +350,7 @@ export class SlotsInputComponent implements OnChanges, DoCheck, ControlValueAcce
     this.addBaseSlotFromPanel(event.sourceEvent);
   }
 
-  protected slotSummaryMenuItems(slot?: SlotTemplate): readonly AppMenuItem<string, unknown>[] {
-    if (!this.canConfigureSlotsSeries()) {
-      return [];
-    }
-    const overrideCount = slot ? this.slotOverrideCount(slot) : 0;
+  private slotSummaryMenuItems(overrideCount: number): readonly AppMenuItem<string, unknown>[] {
     return [
       {
         id: 'edit',
@@ -360,10 +377,9 @@ export class SlotsInputComponent implements OnChanges, DoCheck, ControlValueAcce
     ];
   }
 
-  protected onBaseSlotSummaryMenuSelect(
-    index: number,
-    event: AppMenuItemSelectEvent<string, unknown>
-  ): void {
+  protected onBaseSlotSummaryMenuSelect(event: AppMenuItemSelectEvent<string, unknown>): void {
+    const index = this.summaryRows.findIndex(row => row.key === event.context);
+    if (index < 0) return;
     event.sourceEvent.preventDefault();
     event.sourceEvent.stopPropagation();
     switch (event.id) {
@@ -449,6 +465,8 @@ export class SlotsInputComponent implements OnChanges, DoCheck, ControlValueAcce
 
   protected closeSchedulePopup(): void {
     this.showSchedulePopup = false;
+    this.popup = null;
+    this.flow = null;
     this.schedulePopupMode = 'create';
     this.scheduleEditIndex = null;
     this.cdr.markForCheck();
@@ -459,11 +477,7 @@ export class SlotsInputComponent implements OnChanges, DoCheck, ControlValueAcce
   }
 
   protected scheduleFlowModel(): FormFlowModel {
-    const signature = this.scheduleFlowModelSignature();
-    if (this.scheduleFlowModelCache?.signature === signature) {
-      return this.scheduleFlowModelCache.model;
-    }
-    const model: FormFlowModel = {
+    return {
       title: this.slotLabel('scheduleAdd'),
       header: false,
       layout: 'grouped',
@@ -498,22 +512,10 @@ export class SlotsInputComponent implements OnChanges, DoCheck, ControlValueAcce
         }
       ]
     };
-    this.scheduleFlowModelCache = { signature, model };
-    return model;
-  }
-
-  private scheduleFlowModelSignature(): string {
-    return JSON.stringify({
-      frequency: this.normalizeFrequency(this.scheduleFlowValue.frequency),
-      month: this.scheduleFlowValue.month,
-      locked: this.scheduleFrequencyLocked(),
-      startAtIso: this.resolvedConfig.startAtIso,
-      endAtIso: this.resolvedConfig.endAtIso,
-      options: this.scheduleFrequencyOptions()
-    });
   }
 
   protected onScheduleFlowValueChange(value: unknown): void {
+    const previousMonth = this.scheduleFlowValue.month;
     const previousFrequency = this.normalizeFrequency(this.scheduleFlowValue.frequency);
     const nextValue = this.normalizeScheduleFlowValue(value);
     if (this.scheduleFrequencyLocked()) {
@@ -523,10 +525,12 @@ export class SlotsInputComponent implements OnChanges, DoCheck, ControlValueAcce
     if (!this.config.scheduleOnly && nextFrequency !== previousFrequency) {
       const nextStartAt = this.buildScheduleDraftStartAt(nextFrequency, nextValue);
       this.scheduleFlowValue = this.scheduleFlowValueFromDate(nextFrequency, this.parseDateValue(nextStartAt) ?? new Date());
-      this.cdr.markForCheck();
-      return;
+    } else {
+      this.scheduleFlowValue = nextValue;
     }
-    this.scheduleFlowValue = nextValue;
+    if (nextFrequency !== previousFrequency || this.scheduleFlowValue.month !== previousMonth) {
+      this.flow = this.scheduleFlowModel();
+    }
     this.cdr.markForCheck();
   }
 
@@ -647,16 +651,17 @@ export class SlotsInputComponent implements OnChanges, DoCheck, ControlValueAcce
     return `Slot ${index + 1}`;
   }
 
-  private syncResolvedConfig(): void {
+  private syncResolvedConfig(): boolean {
     const nextConfig = this.resolveConfig();
     const nextSignature = this.buildResolvedConfigSignature(nextConfig);
     if (nextSignature === this.resolvedConfigSignature) {
-      return;
+      return false;
     }
     this.resolvedConfig = nextConfig;
     this.resolvedConfigSignature = nextSignature;
     this.normalizeSlotTemplatesForConfig(true);
     this.cdr.markForCheck();
+    return true;
   }
 
   private resolveConfig(): ResolvedSlotsInputConfig {
@@ -711,7 +716,7 @@ export class SlotsInputComponent implements OnChanges, DoCheck, ControlValueAcce
     }
     this.config.enabledChange?.(value);
     if (!value) {
-      this.showSchedulePopup = false;
+      this.closeSchedulePopup();
     }
     this.onModelTouched();
     this.syncResolvedConfig();
@@ -732,6 +737,8 @@ export class SlotsInputComponent implements OnChanges, DoCheck, ControlValueAcce
       !this.config.scheduleOnly && currentFrequency === 'One-time' ? this.defaultEnabledFrequency() : currentFrequency,
       seedDate
     );
+    this.popup = this.schedulePopupModel();
+    this.flow = this.scheduleFlowModel();
     this.showSchedulePopup = true;
     this.onModelTouched();
   }
@@ -1194,12 +1201,15 @@ export class SlotsInputComponent implements OnChanges, DoCheck, ControlValueAcce
     }
     if (emitChanges && before !== this.slotTemplatesSignature(this.slotTemplates)) {
       this.emitSlots();
+    } else {
+      this.updateSummaryRows();
     }
   }
 
   private emitSlots(): void {
     const nextSlots = this.normalizeTemplates(this.slotTemplates);
     this.slotTemplates = nextSlots;
+    this.updateSummaryRows();
     this.onModelChange(nextSlots.map(item => ({ ...item })));
     this.onModelTouched();
     this.cdr.markForCheck();

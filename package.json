@@ -1,6 +1,6 @@
 {
   "name": "@fssrepository/myscoutee-components",
-  "version": "1.5.1",
+  "version": "1.6.0-snapshot",
   "private": true,
   "scripts": {
     "build": "ng-packagr -p ng-package.json -c tsconfig.lib.json",

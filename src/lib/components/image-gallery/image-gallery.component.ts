@@ -25,16 +25,9 @@ export class ImageGalleryComponent implements OnChanges, OnDestroy {
   @Input() uploadEntityId = 'image';
   @Input() title = 'image.carousel.images';
   @Output() readonly imagesChange = new EventEmitter<string[]>();
-  protected coverImages: readonly string[] = [];
 
   ngOnChanges(changes: SimpleChanges): void {
-    if (changes['images']) {
-      const cover = this.images.slice(0, 1);
-      if (cover.length !== this.coverImages.length || cover[0] !== this.coverImages[0]) {
-        this.coverImages = cover;
-      }
-    }
-    if (this.token && (changes['readOnly'] || changes['uploadEntityId'] || changes['uploadOwnerId'])) {
+    if (this.token && (changes['readOnly'] || changes['slotCount'] || changes['uploadEntityId'] || changes['uploadOwnerId'])) {
       this.store.close(this.token);
       this.token = undefined;
     }
@@ -48,10 +41,5 @@ export class ImageGalleryComponent implements OnChanges, OnDestroy {
       title: this.title, uploadOwnerId: this.uploadOwnerId, uploadEntityId: this.uploadEntityId,
       onChange: images => { if (!this.readOnly) this.imagesChange.emit(images); }
     });
-  }
-
-  protected updateCover(cover: readonly string[]): void {
-    if (this.readOnly) return;
-    this.imagesChange.emit([...cover, ...this.images.slice(1)]);
   }
 }
