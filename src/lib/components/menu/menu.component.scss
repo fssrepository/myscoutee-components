@@ -824,6 +824,12 @@ $include-panel: true !default;
   color: var(--app-menu-fg);
 }
 
+// Parent transforms and filters would also scale and recolor the badge.
+.app-menu__button-row-item.app-menu__button-row-item--labelled:has(> .app-menu__counter--palette):not(:disabled):hover {
+  transform: none;
+  filter: none;
+}
+
 .app-menu__button-row-item--action:not(:disabled):hover {
   background: var(--app-menu-bg-strong);
   color: #fff;
@@ -2717,6 +2723,12 @@ a.app-menu__item {
   color: #fff;
   font-size: 0.7rem;
   box-shadow: 0 4px 9px rgba(163, 36, 48, 0.22);
+}
+
+.app-menu .app-menu__counter.app-menu__counter--palette {
+  background: var(--app-menu-bg-strong);
+  color: #fff;
+  box-shadow: none;
 }
 
 .app-menu__divider {

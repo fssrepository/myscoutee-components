@@ -1,0 +1,11 @@
+<article class="ui-detail-card" [class.ui-detail-card--reverse]="imagePosition === 'end'">
+  @if (card.imageUrl; as image) {
+    <div class="ui-detail-card__image" [appLazyBgImage]="image" [appLazyImageRetainLoaded]="true"
+      [attr.role]="card.imageAlt ? 'img' : null" [attr.aria-label]="card.imageAlt || null"
+      [attr.aria-hidden]="card.imageAlt ? null : 'true'"></div>
+  }
+  <div class="ui-detail-card__copy">
+    <h2>{{ card.title }}</h2>
+    <div class="ui-detail-card__body" [innerHTML]="card.contentHtml"></div>
+  </div>
+</article>

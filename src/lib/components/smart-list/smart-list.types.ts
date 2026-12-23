@@ -1,3 +1,4 @@
+import type { DetailCardData } from './card/detail-card/index';
 import type { InfoCardData } from './card/card.types';
 import type { RatingSnapshot } from '../../foundation/utils/rating';
 import { Observable } from 'rxjs';
@@ -406,6 +407,11 @@ export interface SmartListConfig<T, TFilters extends SmartListFilters = SmartLis
   footerSpacerHeight?: SmartListConfigValue<string | null, TFilters>;
   calendarVariant?: SmartListConfigValue<SmartListCalendarVariant, TFilters>;
   selectMode?: SmartListConfigValue<boolean, TFilters>;
+  /** Built-in full detail rows when no custom item template is supplied. */
+  detailCard?: {
+    data: (item: T) => DetailCardData;
+    imagePosition?: 'start' | 'end' | 'alternate';
+  };
   listLayout?: SmartListConfigValue<SmartListListLayout, TFilters>;
   listFlow?: SmartListConfigValue<SmartListListFlow, TFilters>;
   orientation?: SmartListConfigValue<SmartListOrientation, TFilters>;

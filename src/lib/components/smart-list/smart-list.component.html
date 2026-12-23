@@ -128,8 +128,7 @@
           }
 
           @if (groups.length > 0) {
-            @if (itemTemplate; as templateRef) {
-              @let rows = view.rows!;
+            @if (view.rows; as rows) {
               @for (group of groups; track group.startIndex + ':' + group.label; let groupIndex = $index) {
                 @let marker = group.label && (view.markers?.[groupIndex] ?? (groupIndex > 0 || view.firstMarker));
                 @if (!reversed && marker) {
@@ -157,11 +156,15 @@
                     [attr.data-smart-list-index]="group.startIndex + itemIndex"
                     [attr.data-smart-list-anchor]="row.anchor"
                   >
-                    <ng-container
-                      [ngTemplateOutlet]="templateRef"
-                      [ngTemplateOutletContext]="row.context"
-                      [ngTemplateOutletInjector]="itemTemplateInjector"
-                    ></ng-container>
+                    @if (row.detail; as detail) {
+                      <app-detail-card [card]="detail" [imagePosition]="row.imageAtEnd ? 'end' : 'start'"></app-detail-card>
+                    } @else {
+                      <ng-container
+                        [ngTemplateOutlet]="itemTemplate"
+                        [ngTemplateOutletContext]="row.context"
+                        [ngTemplateOutletInjector]="itemTemplateInjector"
+                      ></ng-container>
+                    }
                   </div>
                 }
                 @if (reversed && marker) {

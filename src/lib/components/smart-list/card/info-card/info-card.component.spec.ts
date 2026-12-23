@@ -6,6 +6,52 @@ describe('InfoCard shared overlay presentation', () => {
   beforeEach(() => vi.stubGlobal('matchMedia', () => ({ matches: false })));
   afterEach(() => { TestBed.resetTestingModule(); vi.unstubAllGlobals(); });
 
+  it('uses the space of missing header rows for the description as the card changes', () => {
+    const fixture = TestBed.createComponent(InfoCardComponent);
+    const root: HTMLElement = fixture.nativeElement;
+    const card = { id: 'preview', title: '', titleLines: 2, description: 'Body', descriptionLines: 3 };
+    const update = (changes: object, lines: number) => {
+      fixture.componentRef.setInput('card', { ...card, ...changes });
+      fixture.detectChanges();
+      const body = root.querySelector<HTMLElement>('.ui-info-card__description')!;
+      expect(body.style.getPropertyValue('--ui-info-card-description-lines')).toBe(String(lines));
+      return body;
+    };
+
+    const body = update({}, 6);
+    expect(root.querySelector('.ui-info-card__head')).toBeNull();
+    expect(body.previousElementSibling?.classList.contains('ui-info-card__media')).toBe(true);
+    fixture.changeDetectorRef.markForCheck();
+    fixture.detectChanges();
+    expect(root.querySelector('.ui-info-card__description')).toBe(body);
+    update({ title: '  ', metaRows: ['Date'] }, 5);
+    expect(root.querySelector('.ui-info-card__title')).toBeNull();
+    expect(root.querySelector('.ui-info-card__meta-row')?.textContent).toBe('Date');
+    update({ hasMenuOptions: true }, 5);
+    expect(root.querySelector('.ui-info-card__menu-trigger')).not.toBeNull();
+    update({ leadingIcon: { icon: 'event' } }, 5);
+    expect(root.querySelector('.ui-info-card__leading')).not.toBeNull();
+    update({ title: 'Details' }, 3);
+    expect(root.querySelector('.ui-info-card__title')?.textContent).toBe('Details');
+    update({ titleLines: 1 }, 5);
+    update({ titleLines: undefined, descriptionLines: undefined }, 2);
+  });
+
+  it('only limits the title or enlarges text on cards configured to do so', () => {
+    const fixture = TestBed.createComponent(InfoCardComponent);
+    const root: HTMLElement = fixture.nativeElement;
+    const card = { id: 'sample', title: 'A title that may wrap', description: 'Body' };
+    for (const settings of [{ titleLines: 1, textSize: 'large' }, { titleLines: 2 }, {}]) {
+      fixture.componentRef.setInput('card', { ...card, ...settings });
+      fixture.detectChanges();
+      const title = root.querySelector<HTMLElement>('.ui-info-card__title')!;
+      expect(title.textContent).toBe(card.title);
+      expect(title.classList.contains('ui-info-card__title--limited')).toBe(!!settings.titleLines);
+      expect(title.style.getPropertyValue('--ui-info-card-title-lines')).toBe(String(settings.titleLines ?? ''));
+      expect(root.querySelector('.ui-info-card--large-text') !== null).toBe(settings.textSize === 'large');
+    }
+  });
+
   it.each([true, false])('preserves badge classes and independent actions when interactive=%s', interactive => {
     const fixture = TestBed.createComponent(InfoCardComponent);
     const card = { id: 'card', title: 'Details', clickable: true,

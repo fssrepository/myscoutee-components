@@ -218,6 +218,8 @@ export interface AppMenuItem<TId extends string = string, TContext = unknown> ex
   compactOnMobile?: boolean;
   counter?: AppMenuCounter | AppMenuCounterValue | null;
   counterTone?: 'default' | 'alert' | 'success';
+  /** Independent fill for the counter, using the menu's existing strong palette. */
+  counterPalette?: AppMenuPalette;
   headerBadge?: AppMenuCounter | AppMenuCounterValue | null;
   disabled?: AppMenuLiveValue<boolean | null | undefined>;
   active?: AppMenuLiveValue<boolean | null | undefined>;

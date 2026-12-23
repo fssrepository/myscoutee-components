@@ -1,0 +1,58 @@
+:host {
+  display: block;
+  container-type: inline-size;
+}
+
+.ui-detail-card {
+  display: grid;
+  align-items: start;
+  gap: clamp(1.5rem, 5cqi, 4rem);
+  padding-block: clamp(1.25rem, 3cqi, 2.5rem);
+  color: var(--deployment-text-main, inherit);
+}
+
+.ui-detail-card__image {
+  aspect-ratio: 16 / 9;
+  width: 100%;
+  border-radius: clamp(1rem, 2.5cqi, 2rem);
+  background: var(--deployment-surface-muted, #f3f4f6) center / cover no-repeat;
+  overflow: hidden;
+}
+
+@container (min-width: 40rem) {
+  .ui-detail-card:has(.ui-detail-card__image) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ui-detail-card--reverse .ui-detail-card__image {
+    order: 1;
+  }
+}
+
+.ui-detail-card__copy {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+h2 {
+  margin: 0 0 0.55em;
+  font-family: var(--detail-card-title-font, inherit);
+  font-size: clamp(1.65rem, 3.5cqi, 2.75rem);
+  line-height: 1.12;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+.ui-detail-card__body {
+  color: var(--deployment-text-muted, inherit);
+  font-size: clamp(1rem, 1.6cqi, 1.16rem);
+  line-height: 1.6;
+}
+
+:host ::ng-deep .ui-detail-card__body {
+  > :first-child { margin-top: 0; }
+  > :last-child { margin-bottom: 0; }
+  figure { margin-inline: 0; }
+  img, video, iframe, table { max-width: 100%; }
+  img { height: auto; }
+}

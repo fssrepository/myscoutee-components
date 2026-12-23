@@ -103,6 +103,8 @@
       @if (row.count; as count) {
         <span
           class="app-menu__counter app-menu__counter--trigger"
+          [class]="item.counterPalette ? (item.counterPalette | menuPalette) : null"
+          [class.app-menu__counter--palette]="!!item.counterPalette"
           [class.app-menu__counter--alert]="item.counterTone === 'alert'"
           [class.app-menu__counter--success]="item.counterTone === 'success'"
           [class.app-menu__counter--pulse]="row.pulse"
@@ -144,6 +146,8 @@
       @if (row.count; as count) {
         <span
           class="app-menu__counter app-menu__counter--trigger"
+          [class]="item.counterPalette ? (item.counterPalette | menuPalette) : null"
+          [class.app-menu__counter--palette]="!!item.counterPalette"
           [class.app-menu__counter--alert]="item.counterTone === 'alert'"
           [class.app-menu__counter--success]="item.counterTone === 'success'"
           [class.app-menu__counter--pulse]="row.pulse"
@@ -361,6 +365,8 @@
                       @if (option.count; as count) {
                         <span
                           class="app-menu__counter app-menu__counter--tile"
+                          [class]="item.counterPalette ? (item.counterPalette | menuPalette) : null"
+                          [class.app-menu__counter--palette]="!!item.counterPalette"
                           [class.app-menu__counter--alert]="item.counterTone === 'alert'"
                           [class.app-menu__counter--success]="item.counterTone === 'success'"
                           [class.app-menu__counter--pulse]="option.pulse"
@@ -505,6 +511,8 @@
                         @if (option.count; as count) {
                           <span
                             class="app-menu__counter"
+                            [class]="item.counterPalette ? (item.counterPalette | menuPalette) : null"
+                            [class.app-menu__counter--palette]="!!item.counterPalette"
                             [class.app-menu__counter--alert]="item.counterTone === 'alert'"
                             [class.app-menu__counter--success]="item.counterTone === 'success'"
                             [class.app-menu__counter--pulse]="option.pulse"
@@ -713,6 +721,8 @@
       @if (option.count; as count) {
         <span
           class="app-menu__counter"
+          [class]="item.counterPalette ? (item.counterPalette | menuPalette) : null"
+          [class.app-menu__counter--palette]="!!item.counterPalette"
           [class.app-menu__counter--alert]="item.counterTone === 'alert'"
           [class.app-menu__counter--success]="item.counterTone === 'success'"
           [class.app-menu__counter--pulse]="option.pulse"

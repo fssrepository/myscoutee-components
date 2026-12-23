@@ -33,6 +33,25 @@ describe('shared menu palette styles', () => {
     trigger.destroy();
   });
 
+  it('keeps the counter palette independent of the inline button', () => {
+    const menu = TestBed.createComponent(AppMenuComponent);
+    menu.componentRef.setInput('kind', 'inline');
+    const item = { id: 'policy', label: 'Policy', layout: 'pill', palette: 'green', counter: 'v1' };
+    menu.componentRef.setInput('items', [{ ...item, counterPalette: 'violet' }]);
+    menu.detectChanges();
+    const button = menu.nativeElement.querySelector('button');
+    const counter = button.querySelector('.app-menu__counter');
+    expect(button.classList).toContain('app-menu__palette--green');
+    expect(counter.classList).toContain('app-menu__palette--violet');
+    expect(counter.classList).toContain('app-menu__counter--palette');
+    expect(counter.textContent.trim()).toBe('v1');
+    menu.componentRef.setInput('items', [item]);
+    menu.detectChanges();
+    const updated = menu.nativeElement.querySelector('.app-menu__counter');
+    expect(updated.classList).not.toContain('app-menu__counter--palette');
+    expect(updated.classList).not.toContain('app-menu__palette--violet');
+  });
+
   it('keeps menu palette values inside menu surfaces', () => {
     const menu = TestBed.createComponent(AppMenuComponent);
     menu.componentRef.setInput('items', [{ id: 'one', label: 'One', palette: 'blue' }]);

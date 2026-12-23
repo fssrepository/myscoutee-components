@@ -30,6 +30,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { IndicatorComponent } from '../indicator/indicator.component';
 import type { IndicatorBarConfig, IndicatorPlacement } from '../indicator/index';
+import { DetailCardComponent } from './card/detail-card/index';
 import { CalendarCardComponent as SmartListPageCardComponent } from './card/calendar-card/calendar-card.component';
 import { GUIDE_CONTEXT } from '../dialog/tour/tour-context';
 import { AppMenuDispatcher } from '../menu/menu-dispatcher.service';
@@ -106,6 +107,7 @@ import type {
     IndicatorComponent,
     AppMenuOutletComponent,
     SmartListPageCardComponent,
+    DetailCardComponent,
     SmartListEmptyStateComponent,
     I18nPipe
   ],
@@ -473,6 +475,7 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
   }
 
   ngOnChanges(changes: SimpleChanges): void {
+    if (changes['itemTemplate'] || changes['config']) this.invalidateRenderedRows();
     const nextViewKey = this.resolveViewKey();
     const previousViewKey = this.currentViewKey;
     this.currentViewKey = nextViewKey;
@@ -622,7 +625,7 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
     const snap = list ? this.resolvedSnapMode(stepper) : 'none';
     const suspend = !stepper && (this.isTouchingSurface
       || (this.horizontalListScrollInProgress && this.isCompactHorizontalViewport()));
-    const renderRows = list && this.groups.length > 0 && !!this.itemTemplate;
+    const renderRows = list && this.groups.length > 0 && !!(this.itemTemplate || this.config.detailCard);
     const renderStack = (overlay || retained) && !!this.resolvedFullscreenItemTemplate();
     const selectMode = (renderRows || renderStack) && this.resolvedSelectMode();
     const stack = renderStack ? this.fullscreenCards(overlay, selectMode) : null;
@@ -1317,11 +1320,15 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
 
   private prepareRows(selectMode: boolean, imagesEnabled: boolean) {
     const query = this.currentQuery();
+    const detail = this.itemTemplate ? undefined : this.config.detailCard;
     return this.groups.map(group => group.items.map((item, index) => {
       const absoluteIndex = group.startIndex + index;
       const key = this.config.trackBy ? this.resolvedListTrackKeyForItem(absoluteIndex, item) : index;
       return {
         key, anchor: this.config.trackBy ? String(key) : null,
+        detail: detail?.data(item),
+        imageAtEnd: detail?.imagePosition === 'end'
+          || (detail?.imagePosition === 'alternate' && absoluteIndex % 2 === 1),
         context: this.itemContext(item, index, group.label, query, selectMode, imagesEnabled)
       };
     }));

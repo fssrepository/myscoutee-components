@@ -357,6 +357,9 @@ export interface InfoCardData<TEagerDetail = unknown> extends DisplayData<TEager
   status?: string | null;
   groupLabel?: string | null;
   title: string;
+  /** Reserve a fixed number of title lines. Unset titles wrap naturally by default. */
+  titleLines?: 1 | 2 | null;
+  textSize?: 'default' | 'large' | null;
   mediaMode?: InfoCardMediaMode | null;
   mediaTone?: InfoCardMediaTone | null;
   mediaTitle?: string | null;

@@ -69,6 +69,8 @@ export class InfoCardComponent implements OnChanges {
   protected start: ReturnType<InfoCardComponent['prepareOverlay']> = null;
   protected end: ReturnType<InfoCardComponent['prepareOverlay']> = null;
   protected bottom: Array<ReturnType<InfoCardComponent['prepareOverlay']>> = [];
+  protected showTitle = true;
+  protected showHeader = true;
   protected metaRows: readonly string[] = [];
   protected lines = 2;
   protected menuVisible = false;
@@ -91,8 +93,10 @@ export class InfoCardComponent implements OnChanges {
     this.end = this.prepareOverlay(card?.mediaEnd);
     this.bottom = [this.prepareOverlay(card?.mediaBottomStart, true), this.prepareOverlay(card?.mediaBottomEnd, true)];
     this.metaRows = this.visibleMetaRows();
-    this.lines = this.descriptionLines();
     this.menuVisible = card?.hasMenuOptions === true || !!card?.menuActions?.length;
+    this.showTitle = !card?.titleLines || !!card.title?.trim();
+    this.showHeader = Boolean(this.showTitle || this.metaRows.length || card?.leadingIcon || this.menuVisible);
+    this.lines = this.descriptionLines();
     this.guideItems = card?.menuActions?.join('\n') ?? '';
     this.chips = (card?.footerChips ?? []).map((chip, index) => {
       const icon = this.footerChipIcon(chip);
@@ -277,7 +281,9 @@ export class InfoCardComponent implements OnChanges {
 
   protected descriptionLines(): number {
     const value = Math.trunc(Number(this.card?.descriptionLines));
-    return Number.isFinite(value) && value > 0 ? value : 2;
+    const baseLines = Number.isFinite(value) && value > 0 ? value : 2;
+    if (this.showTitle) return baseLines;
+    return baseLines + (this.card?.titleLines ?? 0) + (this.showHeader ? 0 : 1);
   }
 
   protected isFooterChipInteractive(chip: InfoCardFooterChip): boolean {
@@ -345,6 +351,9 @@ export class InfoCardComponent implements OnChanges {
 
   protected rootClassList(): string[] {
     const classes = ['ui-info-card'];
+    if (this.card?.textSize === 'large') {
+      classes.push('ui-info-card--large-text');
+    }
     if ((this.card?.id ?? '').startsWith('asset:')) {
       classes.push('ui-info-card--owned-asset');
     }

@@ -128,60 +128,66 @@
         }
   </div>
 
-  <div
-    class="ui-info-card__head"
-    [class.ui-info-card__head--with-actions]="menuVisible"
-    [class.ui-info-card__head--without-leading]="!card?.leadingIcon"
-    >
-    @if (card?.leadingIcon; as leadingIcon) {
-      <span
-        class="ui-info-card__leading"
-        [attr.data-palette]="leadingIcon.palette ?? null"
-        [class.ui-info-card__leading--public]="leadingIcon.tone === 'public'"
-        [class.ui-info-card__leading--stage]="leadingIcon.tone === 'stage'"
-        [class.ui-info-card__leading--friends]="leadingIcon.tone === 'friends'"
-        [class.ui-info-card__leading--invitation]="leadingIcon.tone === 'invitation'"
-        [class.ui-info-card__leading--pending]="leadingIcon.tone === 'pending'"
-        >
-        <mat-icon>{{ leadingIcon.icon }}</mat-icon>
-      </span>
-    }
-
-    <div class="ui-info-card__meta">
-      <h4
-        class="ui-info-card__title"
-        [attr.aria-level]="headingLevel"
-        [attr.data-i18n-ignore]="card?.i18nIgnoreContent ? '' : null"
-        >{{ card?.title }}</h4>
-      @for (row of metaRows; track row) {
-        <p
-          class="ui-info-card__meta-row"
-          [attr.data-i18n-ignore]="card?.i18nIgnoreContent ? '' : null"
-          >{{ row }}</p>
+  @if (showHeader) {
+    <div
+      class="ui-info-card__head"
+      [class.ui-info-card__head--with-actions]="menuVisible"
+      [class.ui-info-card__head--without-leading]="!card?.leadingIcon"
+      >
+      @if (card?.leadingIcon; as leadingIcon) {
+        <span
+          class="ui-info-card__leading"
+          [attr.data-palette]="leadingIcon.palette ?? null"
+          [class.ui-info-card__leading--public]="leadingIcon.tone === 'public'"
+          [class.ui-info-card__leading--stage]="leadingIcon.tone === 'stage'"
+          [class.ui-info-card__leading--friends]="leadingIcon.tone === 'friends'"
+          [class.ui-info-card__leading--invitation]="leadingIcon.tone === 'invitation'"
+          [class.ui-info-card__leading--pending]="leadingIcon.tone === 'pending'"
+          >
+          <mat-icon>{{ leadingIcon.icon }}</mat-icon>
+        </span>
       }
-    </div>
 
-    @if (menuVisible) {
-      <div class="ui-info-card__actions" [class.ui-info-card__actions--bottom]="card?.menuPosition === 'bottom-right'">
-        <button
-          #menu="appCardMenuTrigger"
-          type="button"
-          class="ui-info-card__menu-trigger experience-action-btn experience-action-menu-trigger"
-          [attr.data-guide-field]="sharedMenuGuideField"
-          [attr.data-guide-items]="guideItems"
-          [attr.aria-label]="(menu.isOpen ? 'close.menu' : 'open.card.actions') | i18n"
-          (appCardMenuTrigger)="requestMenu($event)"
-        >
-          <mat-icon>{{ menu.isOpen ? 'close' : 'more_vert' }}</mat-icon>
-        </button>
-        @if ((card?.menuBadgeCount ?? 0) > 0) {
-          <span data-guide-field="card-pending-count" class="ui-info-card__menu-counter ui-info-card__pending-badge card-badge asset-request-badge">
-            {{ card?.menuBadgeCount | counterBadge }}
-          </span>
+      <div class="ui-info-card__meta">
+        @if (showTitle) {
+          <h4
+            class="ui-info-card__title"
+            [class.ui-info-card__title--limited]="card?.titleLines"
+            [style.--ui-info-card-title-lines]="card?.titleLines"
+            [attr.aria-level]="headingLevel"
+            [attr.data-i18n-ignore]="card?.i18nIgnoreContent ? '' : null"
+            >{{ card?.title }}</h4>
+        }
+        @for (row of metaRows; track row) {
+          <p
+            class="ui-info-card__meta-row"
+            [attr.data-i18n-ignore]="card?.i18nIgnoreContent ? '' : null"
+            >{{ row }}</p>
         }
       </div>
-    }
-  </div>
+
+      @if (menuVisible) {
+        <div class="ui-info-card__actions" [class.ui-info-card__actions--bottom]="card?.menuPosition === 'bottom-right'">
+          <button
+            #menu="appCardMenuTrigger"
+            type="button"
+            class="ui-info-card__menu-trigger experience-action-btn experience-action-menu-trigger"
+            [attr.data-guide-field]="sharedMenuGuideField"
+            [attr.data-guide-items]="guideItems"
+            [attr.aria-label]="(menu.isOpen ? 'close.menu' : 'open.card.actions') | i18n"
+            (appCardMenuTrigger)="requestMenu($event)"
+          >
+            <mat-icon>{{ menu.isOpen ? 'close' : 'more_vert' }}</mat-icon>
+          </button>
+          @if ((card?.menuBadgeCount ?? 0) > 0) {
+            <span data-guide-field="card-pending-count" class="ui-info-card__menu-counter ui-info-card__pending-badge card-badge asset-request-badge">
+              {{ card?.menuBadgeCount | counterBadge }}
+            </span>
+          }
+        </div>
+      }
+    </div>
+  }
 
   @if (card?.description) {
     <p

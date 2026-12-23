@@ -37,6 +37,7 @@ export * from './lib/components/smart-list/card/calendar-card/calendar-card.conv
 export * from './lib/components/smart-list/card/card.types';
 export * from './lib/components/smart-list/card/card-menu.helpers';
 export * from './lib/components/smart-list/card/card-menu-trigger.directive';
+export * from './lib/components/smart-list/card/detail-card/detail-card.component';
 export * from './lib/components/smart-list/card/info-card/info-card.component';
 export * from './lib/components/smart-list/card/rate-card.helpers';
 export * from './lib/components/smart-list/card/text-card/text-card.component';

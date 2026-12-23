@@ -4,6 +4,7 @@ export * from './single-row/index';
 export * from './pair-card/index';
 export * from './image-card/index';
 export * from './payment-card/index';
+export * from './detail-card/index';
 export * from './info-card/index';
 export * from './warp-image-card/index';
 export * from './header-card/index';

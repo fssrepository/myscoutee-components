@@ -411,6 +411,25 @@ button.asset-occupancy-badge:active::after,
   font-weight: 800;
 }
 
+.ui-info-card__title--limited {
+  line-height: 1.4;
+  height: calc(var(--ui-info-card-title-lines) * 1.4em);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--ui-info-card-title-lines);
+  line-clamp: var(--ui-info-card-title-lines);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.ui-info-card--large-text .ui-info-card__title {
+  font-size: 1rem;
+}
+
+.ui-info-card--large-text .ui-info-card__description {
+  font-size: 0.9375rem;
+}
+
 .ui-info-card__meta-row {
   color: rgba(23, 41, 66, 0.72);
   font-size: 0.74rem;
