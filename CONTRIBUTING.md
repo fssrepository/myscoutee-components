@@ -3,9 +3,9 @@
 Contributions are welcome: documentation, bug reports, reproducible examples
 and focused improvements to reusable UI components.
 
-This repository owns the shared Angular implementation. Use `npm ci` and
-`npm run build` and `npm test` here. Generic specs live beside their owner
-and run with this repository’s Angular test runner. MyScoutee keeps only its
+This repository owns the Angular and React implementations. Use `npm ci` and
+`npm run build:matrix` and `npm test` here. Generic specs live beside their owner
+and run with the corresponding workspace test runner. MyScoutee keeps only its
 application integration tests in the consumer runner.
 Keep business services and models in the consuming application.
 
@@ -29,8 +29,8 @@ Do not include credentials or private data.
    State any checks you could not run.
 
 Documentation-only contributions do not need an application build. Commit a
-component change, build the library, then use `npm run prepare:release` and publish
-the prepared distribution. Consumers update their exact npm dependency and lockfile
+component change, build both libraries and check them with `npm run pack:matrix`.
+The tag workflow publishes the tested packages. Consumers update their exact npm dependency and lockfile
 after publication. Separate checkouts do not share uncommitted edits.
 
 ## License and branding

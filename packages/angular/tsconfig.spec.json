@@ -1,0 +1,42 @@
+{
+  "extends": "./tsconfig.lib.json",
+  "compilerOptions": {
+    "declaration": false,
+    "types": [
+      "vitest/globals"
+    ],
+    "paths": {
+      "@fssrepository/myscoutee-components": ["../angular.ts"],
+      "@fssrepository/myscoutee-components/core": [
+        "../angular-core.ts"
+      ],
+      "@fssrepository/myscoutee-components/forms": [
+        "../angular-forms.ts"
+      ],
+      "@fssrepository/myscoutee-components/foundation": [
+        "../angular-foundation.ts"
+      ],
+      "@fssrepository/myscoutee-components/date": [
+        "../angular-date.ts"
+      ],
+      "@fssrepository/myscoutee-components/cards": [
+        "../angular-cards.ts"
+      ]
+    }
+  },
+  "angularCompilerOptions": {
+    "compilationMode": "full",
+    "extendedDiagnostics": {
+      "checks": {
+        "nullishCoalescingNotNullable": "suppress",
+        "optionalChainNotNullable": "suppress"
+      }
+    }
+  },
+  "include": [
+    "src/**/*.ts",
+    "../common/src/**/*.spec.ts",
+    "testing/**/*.ts"
+  ],
+  "exclude": []
+}

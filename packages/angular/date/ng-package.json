@@ -1,0 +1,6 @@
+{
+  "lib": {
+    "entryFile": "../../angular-date.ts",
+    "flatModuleFile": "components-date"
+  }
+}

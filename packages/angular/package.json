@@ -1,0 +1,80 @@
+{
+  "name": "@fssrepository/myscoutee-components",
+  "version": "1.6.2-snapshot-angular",
+  "private": true,
+  "scripts": {
+    "build": "ng-packagr -p ng-package.json -c tsconfig.lib.json",
+    "watch": "npm run build -- --watch",
+    "test": "ng test components --watch=false",
+    "test:ui": "ng test components --watch=false --reporters=default --include=\"src/**/*.spec.ts\"",
+    "test:shared": "ng test components --watch=false --reporters=default --include=\"../../common/src/**/*.spec.ts\"",
+    "prepare:release": "node scripts/prepare-release.mjs",
+    "test:coverage": "npm test -- --coverage --coverage-reporters=lcov --coverage-reporters=text-summary",
+    "postbuild": "node ../../scripts/fonts.mjs",
+    "posttest": "node ../../scripts/sonar-paths.mjs",
+    "posttest:coverage": "node ../../scripts/sonar-paths.mjs coverage/components/lcov.info"
+  },
+  "peerDependencies": {
+    "@angular/cdk": "^22.2.3",
+    "@angular/common": "^22.2.3",
+    "@angular/core": "^22.2.3",
+    "@angular/forms": "^22.2.3",
+    "@angular/material": "^22.2.3",
+    "@angular/router": "^22.2.3",
+    "rxjs": "^7.8.0"
+  },
+  "dependencies": {
+    "tslib": "^2.3.0"
+  },
+  "devDependencies": {
+    "@angular/build": "22.2.4",
+    "@angular/cdk": "22.2.3",
+    "@angular/cli": "22.2.4",
+    "@angular/common": "22.2.3",
+    "@angular/compiler": "22.2.3",
+    "@angular/compiler-cli": "22.2.3",
+    "@angular/core": "22.2.3",
+    "@angular/forms": "22.2.3",
+    "@angular/material": "22.2.3",
+    "@angular/platform-browser": "22.2.3",
+    "@angular/router": "22.2.3",
+    "@fontsource/roboto": "5.2.10",
+    "@vitest/coverage-v8": "4.1.12",
+    "esbuild": "0.28.2",
+    "jsdom": "27.4.0",
+    "material-icons": "1.13.14",
+    "ng-packagr": "22.2.5",
+    "rxjs": "7.8.2",
+    "typescript": "6.0.3",
+    "vitest": "4.1.12",
+    "vitest-sonar-reporter": "3.0.0"
+  },
+  "main": "./dist/fesm2022/components.mjs",
+  "module": "./dist/fesm2022/components.mjs",
+  "types": "./dist/types/components.d.ts",
+  "sass": "./styles/index.scss",
+  "description": "Reusable Angular components, configurable forms, menus, lists, calendars and media controls.",
+  "license": "CC-BY-4.0",
+  "author": "MyScoutee (fssrepository)",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/fssrepository/myscoutee-components.git"
+  },
+  "homepage": "https://github.com/fssrepository/myscoutee-components#readme",
+  "bugs": {
+    "url": "https://github.com/fssrepository/myscoutee-components/issues"
+  },
+  "keywords": [
+    "angular",
+    "components",
+    "forms",
+    "calendar",
+    "ui"
+  ],
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  },
+  "engines": {
+    "node": "^22.22.3 || ^24.15.0 || >=26.0.0"
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "lib": {
+    "entryFile": "../../angular-foundation.ts",
+    "flatModuleFile": "components-foundation"
+  }
+}

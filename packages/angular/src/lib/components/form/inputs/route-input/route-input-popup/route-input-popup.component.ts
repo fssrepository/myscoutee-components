@@ -1,0 +1,181 @@
+import { I18nPipe } from '@fssrepository/myscoutee-components/foundation';
+import { DragDropModule, type CdkDragDrop } from '@angular/cdk/drag-drop';
+import { CommonModule } from '@angular/common';
+import { ChangeDetectionStrategy, Component, Input, OnChanges, SimpleChanges, inject } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { MatIconModule } from '@angular/material/icon';
+
+import {
+  RouteInputEditorStore,
+  type RouteInputEditorState
+} from '../route-input-editor.store';
+import { PopupComponent } from '../../../../popup/popup.component';
+import { type PopupAction, type PopupActionEvent, type PopupModel } from '../../../../../../../../common/src/lib/components/popup/popup.types';
+
+@Component({
+  selector: 'app-route-input-popup',
+  standalone: true,
+  imports: [
+    CommonModule,
+    FormsModule,
+    DragDropModule,
+    MatIconModule,
+    PopupComponent, I18nPipe
+  ],
+  templateUrl: './route-input-popup.component.html',
+  styleUrl: '../../../../../../../../common/src/lib/components/form/inputs/route-input/route-input-popup/app-route-input-popup.scss',
+  changeDetection: ChangeDetectionStrategy.OnPush
+})
+export class RouteInputPopupComponent implements OnChanges {
+  @Input() editor: RouteInputEditorState | null = null;
+
+  protected routes: string[] = [];
+  protected routeRowIds: string[] = [];
+  protected popup!: PopupModel;
+  protected stops: { id: string; value: string; empty: boolean }[] = [];
+  protected error = '';
+  protected canMap = false;
+  private locallyDirty = false;
+  private rowIdSequence = 0;
+  private readonly popupStore = inject(RouteInputEditorStore);
+
+  ngOnChanges(changes: SimpleChanges): void {
+    if (!changes['editor'] || !this.editor) {
+      return;
+    }
+    this.replaceDraft(this.editor, this.editor.routes, this.editor.routeRowIds, this.editor.canSave);
+  }
+
+  private updateView(editor: RouteInputEditorState): void {
+    this.stops = this.routes.map((stop, i) => ({
+      id: this.routeRowIds[i], value: editor.readOnly ? stop.trim() : stop, empty: !stop.trim()
+    })).filter(stop => !editor.readOnly || !stop.empty);
+    this.error = editor.error?.trim() ?? '';
+    this.canMap = !editor.saving && this.stops.some(stop => !stop.empty);
+    this.popup = {
+      title: editor.title,
+      subtitle: editor.subtitle,
+      ariaLabel: 'Route setup',
+      closeAriaLabel: 'Close route setup',
+      size: 'default',
+      height: 'auto',
+      headerTone: 'accent',
+      bodyLayout: 'fill',
+      backdropTone: 'dim',
+      headerActions: this.routePopupHeaderActions(editor),
+      onClose: event => this.close(editor, event),
+      onAction: event => this.onRoutePopupAction(editor, event)
+    };
+  }
+
+  protected dropStop(editor: RouteInputEditorState, event: CdkDragDrop<string[]>): void {
+    if (editor.readOnly || editor.saving || event.previousIndex === event.currentIndex) {
+      return;
+    }
+    const routes = [...this.routes];
+    const rowIds = [...this.routeRowIds];
+    const [route] = routes.splice(event.previousIndex, 1);
+    const [rowId] = rowIds.splice(event.previousIndex, 1);
+    routes.splice(event.currentIndex, 0, route);
+    rowIds.splice(event.currentIndex, 0, rowId);
+    this.replaceDraft(editor, routes, rowIds);
+  }
+
+  protected updateStop(editor: RouteInputEditorState, index: number, value: string): void {
+    if (editor.readOnly || editor.saving || index < 0 || index >= this.routes.length) {
+      return;
+    }
+    const routes = [...this.routes];
+    routes[index] = value;
+    this.replaceDraft(editor, routes, this.routeRowIds);
+  }
+
+  protected addStop(editor: RouteInputEditorState, event?: Event): void {
+    event?.preventDefault();
+    event?.stopPropagation();
+    if (editor.readOnly || editor.saving) {
+      return;
+    }
+    this.replaceDraft(
+      editor,
+      [...this.routes, ''],
+      [...this.routeRowIds, this.nextRouteRowId()]
+    );
+  }
+
+  protected removeStop(editor: RouteInputEditorState, index: number, event?: Event): void {
+    event?.preventDefault();
+    event?.stopPropagation();
+    if (editor.readOnly || editor.saving || this.routes.length <= 1) {
+      return;
+    }
+    this.replaceDraft(
+      editor,
+      this.routes.filter((_stop, stopIndex) => stopIndex !== index),
+      this.routeRowIds.filter((_rowId, stopIndex) => stopIndex !== index)
+    );
+  }
+
+  protected openStopMap(editor: RouteInputEditorState, stop: string, event: Event): void {
+    event.preventDefault();
+    event.stopPropagation();
+    if (editor.saving || !stop.trim()) {
+      return;
+    }
+    this.popupStore.openGoogleMapsSearch(stop);
+  }
+
+  protected openRouteMap(editor: RouteInputEditorState, event?: Event): void {
+    event?.preventDefault();
+    event?.stopPropagation();
+    if (!this.canMap) {
+      return;
+    }
+    this.popupStore.openGoogleMapsDirections(this.routes.map(stop => stop.trim()).filter(Boolean));
+  }
+
+  private replaceDraft(
+    editor: RouteInputEditorState,
+    routes: readonly string[],
+    routeRowIds: readonly string[],
+    dirty = true,
+  ): void {
+    this.routes = routes.length > 0 ? [...routes] : [''];
+    this.routeRowIds = this.routes.map((_route, index) => routeRowIds[index] ?? this.nextRouteRowId());
+    this.locallyDirty = dirty;
+    this.updateView(editor);
+  }
+
+  private close(editor: RouteInputEditorState, event?: Event): void {
+    event?.preventDefault();
+    event?.stopPropagation();
+    this.popupStore.requestRouteInputEditorClose(editor.ownerId, event);
+  }
+
+  private onRoutePopupAction(editor: RouteInputEditorState, event: PopupActionEvent): void {
+    if (event.action.id !== 'route-save') {
+      return;
+    }
+    this.popupStore.requestRouteInputEditorSave(editor.ownerId, this.routes, this.routeRowIds, event.sourceEvent);
+  }
+
+  private routePopupHeaderActions(editor: RouteInputEditorState): readonly PopupAction[] {
+    if (editor.readOnly) {
+      return [];
+    }
+    const canSave = (editor.canSave || this.locallyDirty) && this.canMap;
+    const hasError = this.error.length > 0;
+    return [{
+      id: 'route-save',
+      icon: 'done',
+      ariaLabel: 'route.save.aria',
+      palette: hasError || (!canSave && !editor.saving) ? 'danger' : 'success',
+      disabled: !canSave
+    }];
+  }
+
+  private nextRouteRowId(): string {
+    this.rowIdSequence += 1;
+    return `route-stop-local-${Date.now()}-${this.rowIdSequence}`;
+  }
+}

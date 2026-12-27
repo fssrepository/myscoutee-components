@@ -1,0 +1,776 @@
+<app-menu-palettes></app-menu-palettes>
+@let atLimit = (isInlineRowLayout || panelVisible) && selectionLimitReached();
+@let big = isInlineRowBig;
+
+<ng-template #actionRowButton let-item let-headerAction="headerAction">
+  @let row = actionView(item, atLimit, big);
+  <button
+    type="button"
+    class="app-menu__button-row-item"
+    [attr.data-guide-item]="item.guideId ?? item.id"
+    [class]="item.palette | menuPalette"
+    [class.app-menu__button-row-item--active]="row.active"
+    [class.app-menu__button-row-item--open]="row.open"
+    [class.app-menu__button-row-item--toggle]="item.kind === 'toggle'"
+    [class.app-menu__button-row-item--on-off]="row.onOff"
+    [attr.data-toggle-palette]="item.togglePalette ?? null"
+    [class.app-menu__button-row-item--labelled]="row.labelled"
+    [class.app-menu__button-row-item--action]="item.layout === 'action'"
+    [class.app-menu__button-row-item--image]="row.layout === 'image'"
+    [class.app-menu__button-row-item--image-stack]="row.layout === 'image-stack'"
+    [class.app-menu__button-row-item--selected-value]="item.kind === 'select-trigger' && row.active"
+    [class.app-menu__button-row-item--progress]="row.progress !== null"
+    [class.app-menu__button-row-item--progress-loading]="row.progress === 'loading'"
+    [class.app-menu__button-row-item--progress-error]="row.progress === 'error'"
+    [class.app-menu__button-row-item--progress-success]="row.progress === 'success'"
+    [disabled]="row.disabled"
+    [attr.aria-expanded]="row.nested ? row.open : null"
+    [attr.aria-haspopup]="row.nested ? 'menu' : null"
+    [attr.aria-pressed]="item.kind === 'toggle' ? row.active : null"
+    [attr.aria-label]="row.aria"
+    [title]="row.disabled ? null : row.aria"
+    (click)="headerAction ? selectBranchHeaderAction(item, $event) : selectActionRowItem(item, $event)"
+    >
+    @if (row.progress) {
+      <span class="app-menu__button-row-ring" aria-hidden="true">
+        <app-indicator
+          kind="action-ring"
+          [shape]="row.shape"
+          [state]="row.progress"
+          [tone]="row.tone"
+          [durationMs]="row.durationMs"
+        ></app-indicator>
+      </span>
+    }
+    @if (row.layout === 'image-stack') {
+      <span class="app-menu__button-row-image-stack" aria-hidden="true">
+        @for (image of row.stack; track image.id) {
+          <span class="app-menu__button-row-stack-image">
+            @if (image.url; as imageUrl) {
+              <img [src]="imageUrl" [alt]="image.alt" />
+            } @else if (image.fallback) {
+              <span>{{ image.fallback }}</span>
+            }
+          </span>
+        }
+      </span>
+      <mat-icon class="app-menu__image-stack-chevron" aria-hidden="true">chevron_right</mat-icon>
+    } @else if (row.layout === 'image') {
+      <span class="app-menu__button-row-image">
+        @if (row.image; as imageUrl) {
+          <img
+            #menuImage [src]="imageUrl"
+            [alt]="row.alt"
+            (error)="showImageFallback(menuImage, true)"
+            (load)="showImageFallback(menuImage, false)"
+          />
+          @if (row.fallback; as imageFallback) {
+            <span data-app-menu-image-fallback hidden>{{ imageFallback }}</span>
+          }
+        } @else if (row.fallback) {
+          <span>{{ row.fallback }}</span>
+        } @else if (row.icon) {
+          <mat-icon>{{ row.icon }}</mat-icon>
+        }
+      </span>
+    } @else if (row.icon && (big || !row.labelled || !row.label)) {
+      <mat-icon>{{ row.icon }}</mat-icon>
+    }
+    @if (big) {
+      <span class="app-menu__button-row-copy">
+        @if (row.label) {
+          <span class="app-menu__button-row-label">{{ row.label | i18n }}</span>
+        }
+        @if (row.detail; as detail) {
+          <span class="app-menu__button-row-detail">
+            <span>{{ detail | i18n }}</span>
+          </span>
+        }
+      </span>
+      @if (row.nested || item.trailingIcon) {
+        <span class="app-menu__button-row-trailing">
+          <mat-icon class="app-menu__button-row-caret">{{ item.trailingIcon || 'chevron_right' }}</mat-icon>
+        </span>
+      }
+      @if (row.summaryCount; as count) {
+        <span
+          class="app-menu__counter app-menu__counter--value-corner"
+          [class.app-menu__counter--pulse]="row.summaryPulse"
+          >
+          {{ count }}
+        </span>
+      }
+      @if (row.count; as count) {
+        <span
+          class="app-menu__counter app-menu__counter--trigger"
+          [class]="item.counterPalette ? (item.counterPalette | menuPalette) : null"
+          [class.app-menu__counter--palette]="!!item.counterPalette"
+          [class.app-menu__counter--alert]="item.counterTone === 'alert'"
+          [class.app-menu__counter--success]="item.counterTone === 'success'"
+          [class.app-menu__counter--pulse]="row.pulse"
+          >
+          {{ count }}
+        </span>
+      }
+    } @else {
+      @if (row.labelled && row.label) {
+        <span class="app-menu__button-row-main">
+          @if (row.image || row.fallback) {
+            <span class="app-menu__item-image" [class.app-menu__item-image--circle]="item.imageShape === 'circle'">
+              @if (row.image; as imageUrl) {
+                <img #menuImage [src]="imageUrl" [alt]="row.alt" (error)="showImageFallback(menuImage, true)" (load)="showImageFallback(menuImage, false)" />
+                @if (row.fallback; as imageFallback) {
+                  <span data-app-menu-image-fallback hidden>{{ imageFallback }}</span>
+                }
+              } @else {
+                <span>{{ row.fallback }}</span>
+              }
+            </span>
+          } @else if (row.icon) {
+            <mat-icon>{{ row.icon }}</mat-icon>
+          }
+          <span class="app-menu__button-row-label">{{ row.label | i18n }}</span>
+        </span>
+      }
+      @if (row.toggle) {
+        <span
+          class="app-menu__tabs-toggle app-menu__button-row-toggle"
+          [class]="item.togglePalette ? (item.togglePalette | menuPalette) : null"
+          [attr.data-toggle-palette]="item.togglePalette ?? null"
+          [class.app-menu__tabs-toggle--active]="row.active"
+          aria-hidden="true"
+        >
+          <span></span>
+        </span>
+      }
+      @if (row.count; as count) {
+        <span
+          class="app-menu__counter app-menu__counter--trigger"
+          [class]="item.counterPalette ? (item.counterPalette | menuPalette) : null"
+          [class.app-menu__counter--palette]="!!item.counterPalette"
+          [class.app-menu__counter--alert]="item.counterTone === 'alert'"
+          [class.app-menu__counter--success]="item.counterTone === 'success'"
+          [class.app-menu__counter--pulse]="row.pulse"
+          >
+          {{ count }}
+        </span>
+      }
+      @if (row.labelled && (row.nested || item.trailingIcon)) {
+        <mat-icon class="app-menu__button-row-caret" aria-hidden="true">{{ item.trailingIcon || 'expand_more' }}</mat-icon>
+      }
+    }
+  </button>
+</ng-template>
+
+<div class="app-menu" [class.app-menu--open]="panelVisible">
+  @if (hasTrigger) {
+    @let button = triggerView();
+    @let image = button.image;
+    @let fallback = button.fallback;
+    <button
+      type="button"
+      class="app-menu__trigger motion-static"
+      [class]="trigger?.palette | menuPalette"
+      [class.app-menu__trigger--open]="open"
+      [attr.data-guide-items]="guideItemIds"
+      [class.app-menu__trigger--static-icon]="trigger?.rotateIcon === false"
+      [class.app-menu__trigger--label-hidden]="trigger?.hideLabel"
+      [class.app-menu__trigger--collapsible]="trigger?.collapsible"
+      [class.app-menu__trigger--placeholder]="button.placeholder"
+      [class.app-menu__trigger--layout-field]="triggerLayout === 'field'"
+      [class.app-menu__trigger--layout-pill]="triggerLayout === 'pill'"
+      [class.app-menu__trigger--layout-icon]="triggerLayout === 'icon'"
+      [disabled]="button.disabled"
+      [attr.aria-expanded]="open"
+      [attr.aria-haspopup]="triggerAriaHasPopup"
+      [attr.aria-label]="button.aria"
+      [attr.data-action-wave]="isFabKind ? 'true' : null"
+      (pointerdown)="startTriggerDrag($event)"
+      (contextmenu)="preventTriggerContextMenu($event)"
+      (click)="toggleMenu($event)"
+      >
+      @if (isFabKind) {
+        <span
+          class="app-menu__trigger-wave-surface"
+          data-action-wave-surface="true"
+          aria-hidden="true"
+        ></span>
+      }
+      @if (image || fallback) {
+        <span class="app-menu__trigger-image" [class.app-menu__trigger-image--circle]="trigger?.imageShape === 'circle'">
+          @if (image; as imageUrl) {
+            <img
+              #menuImage [src]="imageUrl"
+              [alt]="button.alt"
+              (error)="showImageFallback(menuImage, true)"
+              (load)="showImageFallback(menuImage, false)"
+            />
+            @if (fallback; as imageFallback) {
+              <span data-app-menu-image-fallback hidden>{{ imageFallback }}</span>
+            }
+          } @else {
+            <span>{{ fallback }}</span>
+          }
+        </span>
+      } @else if (button.icon; as icon) {
+        <mat-icon [class.app-menu__trigger-icon--symbol]="icon.length === 1">{{ icon }}</mat-icon>
+      }
+      @if (!trigger?.hideLabel && button.label) {
+        <span class="app-menu__trigger-label" data-i18n-ignore>{{ button.label | i18n }}</span>
+      }
+      @if (button.trailing; as trailingIcon) {
+        <mat-icon
+          class="app-menu__trigger-caret"
+          [class.app-menu__trigger-caret--static]="!triggerCaretRotates"
+          >
+          {{ trailingIcon }}
+        </mat-icon>
+      }
+      @if (button.counter; as triggerCount) {
+        <span
+          class="app-menu__counter app-menu__counter--trigger"
+          [class.app-menu__counter--pulse]="counterPulseTimers[triggerCounterKey] !== undefined"
+          >
+          {{ triggerCount }}
+        </span>
+      }
+    </button>
+    <ng-content select="[appMenuOverlay]"></ng-content>
+  }
+
+  @if (isInlineRowLayout) {
+    <div class="app-menu__button-row" role="toolbar">
+      @for (item of actionRowItems; track (item.kind ?? 'action') + ':' + (item.id || $index)) {
+        @if (item.kind !== 'divider' && item.kind !== 'section') {
+          <ng-container *ngTemplateOutlet="actionRowButton; context: { $implicit: item, headerAction: false }"></ng-container>
+        }
+      }
+    </div>
+  }
+
+  @if (panelVisible) {
+    @if (showMobileBackdrop) {
+      <button
+        type="button"
+        class="app-menu__backdrop"
+        (click)="closeFromBackdrop($event)"
+        [attr.aria-label]="'close.menu' | i18n"
+      ></button>
+    }
+
+    <div
+      class="app-menu__panel"
+      [class.app-menu__panel--inline]="usesInlinePanel"
+      [class.app-menu__panel--dropdown-list]="!currentTabbedModelLayout && (isDropdownListKind || isInlineRowLayout || activeBranch)"
+      [class.app-menu__panel--fab]="isFabKind"
+      [class.app-menu__panel--tabs]="currentTabbedModelLayout"
+      [class.app-menu__panel--has-branch-header]="showBranchBack"
+      [class.app-menu__panel--open-up]="resolvedOpenUp"
+      [class.app-menu__panel--align-start]="resolvedPanelAlign === 'start'"
+      [class.app-menu__panel--dock-to-host]="panelDockToHost"
+      role="menu"
+      (click)="$event.stopPropagation()"
+      >
+      @let headingTitle = resolvedTitle;
+      @let closeButton = showMobileClose;
+      @let limitLabel = selectionLimitLabel;
+      @if (headingTitle || menuHeaderActions.length || (closeButton && !showBranchBack)) {
+        <div class="app-menu__heading">
+          <div class="app-menu__title">{{ headingTitle | i18n }}
+            @if (!showBranchBack && limitLabel) {
+              <span class="app-menu__selection-limit">{{ limitLabel }}</span>
+            }
+          </div>
+          @for (action of menuHeaderActions; track (action.kind ?? 'action') + ':' + (action.id || $index)) {
+            <ng-container *ngTemplateOutlet="actionRowButton; context: { $implicit: action, headerAction: true }"></ng-container>
+          }
+          @if (closeButton) {
+            <button type="button" class="popup-close" [attr.aria-label]="'close' | i18n" (click)="closeFromBackdrop($event)">
+              <mat-icon>close</mat-icon>
+            </button>
+          }
+        </div>
+      }
+
+      @if (isInlineGridLayout && hasMenuGroups) {
+        <div class="app-menu__groups">
+          @for (group of menuGroups; track '' + (group.id || $index)) {
+            @let heading = gridHeading(group);
+            <section class="app-menu__group" role="group" [attr.aria-label]="heading.aria">
+              @if (heading.label || heading.icon) {
+                <div class="app-menu__group-header" [class]="group.palette | menuPalette">
+                  <span class="app-menu__group-badge">
+                    @if (heading.icon; as text) {
+                      <mat-icon>{{ text }}</mat-icon>
+                    }
+                    @if (heading.label; as text) {
+                      <span>{{ text | i18n }}</span>
+                    }
+                  </span>
+                  <span class="app-menu__group-line"></span>
+                </div>
+              }
+              <div class="app-menu__tile-grid">
+                @for (item of group.items; track (item.kind ?? 'action') + ':' + (item.id || $index)) {
+                  @if (item.kind === 'divider') {
+                    <div class="app-menu__divider app-menu__tile-divider" role="separator"></div>
+                  } @else if (item.kind === 'section') {
+                    <div class="app-menu__section-label app-menu__tile-section">{{ itemLabel(item) | i18n }}</div>
+                  } @else {
+                    @let option = optionView(item, atLimit, group);
+                    <button
+                      type="button"
+                      class="app-menu__tile-item"
+                      [attr.data-guide-item]="item.guideId ?? item.id"
+                      [class]="item.palette | menuPalette"
+                      [class.app-menu__tile-item--active]="option.selected"
+                      [class.app-menu__tile-item--disabled]="option.disabled"
+                      [class.app-menu__tile-item--segmented]="item.segments?.length"
+                      [style.grid-column]="option.gridColumn"
+                      [disabled]="option.disabled"
+                      [attr.role]="option.role"
+                      [attr.aria-checked]="option.checked"
+                      [attr.aria-label]="option.aria"
+                      [title]="option.aria || option.label"
+                      (click)="selectItem(item, $event)"
+                      >
+                      @if (item.segments?.length) {
+                        <span class="app-menu__segments" aria-hidden="true">
+                          @for (segment of item.segments; track '' + (segment.id || $index)) {
+                            @let content = segmentView(segment);
+                            <span class="app-menu__segment" [class]="segment.palette | menuPalette">
+                              @if (content.icon; as text) {
+                                <mat-icon>{{ text }}</mat-icon>
+                              }
+                              <span class="app-menu__segment-text">
+                                @if (content.label; as text) {
+                                  <span class="app-menu__segment-label">{{ text | i18n }}</span>
+                                }
+                                @if (content.description; as text) {
+                                  <span class="app-menu__segment-description">{{ text | i18n }}</span>
+                                }
+                              </span>
+                            </span>
+                          }
+                        </span>
+                      } @else {
+                        @if (option.icon; as icon) {
+                          <mat-icon class="app-menu__tile-icon">{{ icon }}</mat-icon>
+                        }
+                        <span class="app-menu__tile-label" data-i18n-ignore>{{ option.label | i18n }}</span>
+                        @if (option.description; as text) {
+                          <span class="app-menu__tile-description">{{ text | i18n }}</span>
+                        }
+                      }
+                      @if (option.count; as count) {
+                        <span
+                          class="app-menu__counter app-menu__counter--tile"
+                          [class]="item.counterPalette ? (item.counterPalette | menuPalette) : null"
+                          [class.app-menu__counter--palette]="!!item.counterPalette"
+                          [class.app-menu__counter--alert]="item.counterTone === 'alert'"
+                          [class.app-menu__counter--success]="item.counterTone === 'success'"
+                          [class.app-menu__counter--pulse]="option.pulse"
+                          >
+                          {{ count }}
+                        </span>
+                      }
+                    </button>
+                  }
+                }
+              </div>
+            </section>
+          }
+        </div>
+      } @else if (currentTabbedModelLayout && hasTabsGroups) {
+        <div class="app-menu__tabs">
+          @let tabs = tabsView();
+          @if (tabs.filterable) {
+            <div class="app-menu__tabs-head">
+              <div class="app-menu__tabs-filter" (click)="$event.stopPropagation()">
+                <mat-icon>search</mat-icon>
+                <input
+                  type="text"
+                  #tabsFilter
+                  class="app-menu__tabs-filter-input"
+                  [attr.aria-label]="headingTitle || ('menu.search.placeholder' | i18n)"
+                  [value]="tabsFilterText"
+                  [attr.placeholder]="headingTitle || ('menu.search.placeholder' | i18n)"
+                  (input)="updateTabsFilter(tabsFilter.value)"
+                  (keydown)="$event.stopPropagation()"
+                  />
+                @if (tabsFilterText) {
+                  <button
+                    type="button"
+                    class="app-menu__tabs-filter-clear"
+                    [attr.aria-label]="'menu.search.clear.aria' | i18n"
+                    [attr.title]="'menu.search.clear.aria' | i18n"
+                    (click)="clearTabsFilter($event)"
+                    >
+                    <mat-icon>close</mat-icon>
+                  </button>
+                }
+              </div>
+            </div>
+          }
+          @if (tabs.headers.length) {
+            <div class="app-menu__tabs-tabs" role="tablist" [attr.aria-label]="headingTitle || ('menu.tabs.aria' | i18n)">
+              @for (tab of tabs.headers; track tab.group.id || $index) {
+                @let group = tab.group;
+                @let count = tab.count;
+                <button
+                  type="button"
+                  class="app-menu__tabs-tab"
+                  [class]="group.palette | menuPalette"
+                  [class.app-menu__tabs-tab--active]="tabs.active === group"
+                  [attr.id]="tab.id"
+                  role="tab"
+                  [attr.aria-selected]="tabs.active === group"
+                  [attr.aria-controls]="tab.panel"
+                  (click)="selectTabsGroup(group, $event)"
+                  >
+                  @if (tab.icon; as text) {
+                    <mat-icon>{{ text }}</mat-icon>
+                  }
+                  @if (tab.label; as text) {
+                    <span>{{ text | i18n }}</span>
+                  }
+                  @if (count > 0) {
+                    <span class="app-menu__counter app-menu__counter--tabs-tab">{{ count }}</span>
+                  }
+                </button>
+              }
+            </div>
+          }
+          @if (tabs.active; as group) {
+            <div
+              class="app-menu__tabs-panel"
+              [attr.id]="tabs.panel"
+              role="tabpanel"
+              [attr.aria-labelledby]="tabs.labelledBy"
+              >
+              <div
+                class="app-menu__tabs-items"
+                [class.app-menu__tabs-items--fixed-columns]="tabs.columns !== null"
+                [class.app-menu__tabs-items--icon-list]="tabs.iconList"
+                [style.--app-menu-tabs-columns]="tabs.columns"
+              >
+                @for (item of group.items; track (item.kind ?? 'action') + ':' + (item.id || $index)) {
+                  @if (item.kind === 'divider') {
+                    <div class="app-menu__divider app-menu__tabs-divider" role="separator"></div>
+                  } @else if (item.kind === 'section') {
+                    <div class="app-menu__section-label app-menu__tabs-section" [class]="item.palette | menuPalette">
+                      @if (itemIcon(item); as icon) {
+                        <mat-icon>{{ icon }}</mat-icon>
+                      }
+                      <span>{{ itemLabel(item) | i18n }}</span>
+                    </div>
+                  } @else {
+                    @let option = optionView(item, atLimit, group);
+                    @let iconOnly = option.layout === 'icon';
+                    <button
+                      type="button"
+                      class="app-menu__tabs-item"
+                      [attr.data-guide-item]="item.guideId ?? item.id"
+                      [class]="item.palette | menuPalette"
+                      [class.app-menu__tabs-item--active]="option.selected"
+                      [class.app-menu__tabs-item--disabled]="option.disabled"
+                      [class.app-menu__tabs-item--with-description]="option.description"
+                      [class.app-menu__tabs-item--layout-icon]="iconOnly"
+                      [disabled]="option.disabled"
+                      [attr.role]="option.role"
+                      [attr.aria-checked]="option.checked"
+                      [attr.aria-label]="option.aria"
+                      [title]="option.aria || option.label"
+                      (click)="selectItem(item, $event)"
+                      >
+                      @if (iconOnly) {
+                        @if (option.icon; as icon) {
+                          @if (item.iconKind === 'text') {
+                            <span class="app-menu__tabs-item-icon app-menu__tabs-item-icon--text">{{ icon }}</span>
+                          } @else {
+                            <mat-icon class="app-menu__tabs-item-icon">{{ icon }}</mat-icon>
+                          }
+                        }
+                      } @else {
+                        @if (option.icon; as icon) {
+                          <mat-icon class="app-menu__tabs-item-icon">{{ icon }}</mat-icon>
+                        }
+                        <span class="app-menu__tabs-item-main">
+                          <span class="app-menu__tabs-item-label" data-i18n-ignore>
+                            @for (part of option.label | i18n | menuHighlight: tabsFilterText; track $index) {
+                              @if (part.match) {
+                                <strong class="app-menu__tabs-filter-match">{{ part.text }}</strong>
+                              } @else {
+                                <span>{{ part.text }}</span>
+                              }
+                            }
+                          </span>
+                          @if (option.description; as text) {
+                            <span class="app-menu__tabs-item-description">{{ text | i18n }}</span>
+                          }
+                        </span>
+                        @if (option.count; as count) {
+                          <span
+                            class="app-menu__counter"
+                            [class]="item.counterPalette ? (item.counterPalette | menuPalette) : null"
+                            [class.app-menu__counter--palette]="!!item.counterPalette"
+                            [class.app-menu__counter--alert]="item.counterTone === 'alert'"
+                            [class.app-menu__counter--success]="item.counterTone === 'success'"
+                            [class.app-menu__counter--pulse]="option.pulse"
+                            >
+                            {{ count }}
+                          </span>
+                        }
+                        @if (option.toggle) {
+                          <span class="app-menu__tabs-toggle" [class.app-menu__tabs-toggle--active]="option.selected" aria-hidden="true">
+                            <span></span>
+                          </span>
+                        }
+                      }
+                    </button>
+                  }
+                }
+                @if (!group.items?.length) {
+                  <div class="app-menu__tabs-empty">{{ 'menu.search.empty' | i18n }}</div>
+                }
+              </div>
+            </div>
+          } @else {
+            <div class="app-menu__tabs-empty">{{ 'menu.search.empty' | i18n }}</div>
+          }
+        </div>
+      } @else {
+        @if (activeBranch; as branch) {
+          @if (showBranchBack) {
+            <div class="app-menu__branch-header">
+              <button
+                type="button"
+                class="app-menu__branch-back"
+                [attr.aria-label]="'menu.back.aria' | i18n"
+                [attr.title]="'menu.back.aria' | i18n"
+                (click)="closeActiveBranch($event)"
+                >
+                <mat-icon>arrow_back</mat-icon>
+              </button>
+              <span class="app-menu__branch-title">{{ itemLabel(branch) | i18n }}
+                @if (limitLabel) {
+                  <span class="app-menu__selection-limit">{{ limitLabel }}</span>
+                }
+              </span>
+              @if (closeButton && !headingTitle) {
+                <button type="button" class="popup-close app-menu__branch-close" [attr.aria-label]="'close' | i18n" (click)="closeFromBackdrop($event)">
+                  <mat-icon>close</mat-icon>
+                </button>
+              }
+              @for (action of branch.headerActions; track (action.kind ?? 'action') + ':' + (action.id || $index)) {
+                @let button = headerActionView(action, atLimit);
+                <button
+                  type="button"
+                  class="app-menu__branch-action"
+                  [class.app-menu__branch-action--icon-only]="!button.label"
+                  [class]="action.palette | menuPalette"
+                  [disabled]="button.disabled"
+                  [attr.aria-label]="button.aria"
+                  [title]="button.title"
+                  (click)="selectBranchHeaderAction(action, $event)"
+                  >
+                  @if (button.icon; as icon) {
+                    <mat-icon>{{ icon }}</mat-icon>
+                  }
+                  @if (button.label; as text) {
+                    <span>{{ text | i18n }}</span>
+                  }
+                </button>
+              }
+            </div>
+          }
+        }
+        <div class="app-menu__items">
+          @for (item of visibleListItems; track (item.kind ?? 'action') + ':' + (item.id || $index)) {
+            @if (item.kind === 'divider') {
+              <div class="app-menu__divider" role="separator"></div>
+            } @else if (item.kind === 'section') {
+              <div class="app-menu__section-label" [class]="item.palette | menuPalette">
+                @if (itemIcon(item); as icon) {
+                  <mat-icon>{{ icon }}</mat-icon>
+                }
+                <span>{{ itemLabel(item) | i18n }}</span>
+                @for (action of item.headerActions; track (action.kind ?? 'action') + ':' + (action.id || $index)) {
+                  @let button = headerActionView(action, atLimit);
+                  <button
+                    type="button"
+                    class="app-menu__section-action"
+                    [class.app-menu__section-action--active]="button.active"
+                    [class]="action.palette | menuPalette"
+                    [disabled]="button.disabled"
+                    [attr.aria-pressed]="action.kind === 'toggle' ? button.active : null"
+                    [attr.aria-label]="button.aria"
+                    [title]="button.title"
+                    (click)="selectBranchHeaderAction(action, $event)"
+                    >
+                    @if (button.icon; as icon) {
+                      <mat-icon>{{ icon }}</mat-icon>
+                    }
+                    @if (button.label; as text) {
+                      <span>{{ text | i18n }}</span>
+                    }
+                  </button>
+                }
+              </div>
+            } @else if (item.kind === 'rate') {
+              @let rate = rateView(item);
+              <div
+                class="app-menu__rate-item"
+                [class.app-menu__rate-item--disabled]="rate.disabled"
+                role="presentation"
+                (click)="$event.stopPropagation()"
+                >
+                <app-menu-rate
+                  [config]="rate.config"
+                  (valueChange)="updateRateItemValue(item, $event)"
+                  (scoreSelect)="selectRateItem(item, $event)"
+                ></app-menu-rate>
+              </div>
+            } @else {
+              @let option = optionView(item, atLimit);
+              @if (option.href) {
+                <a
+                  class="app-menu__item"
+                  [attr.data-guide-item]="item.guideId ?? item.id"
+                  [class]="item.palette | menuPalette"
+                  [class.app-menu__item--surface-tinted]="item.surface === 'tinted'"
+                  [class.app-menu__item--surface-action]="item.surface === 'action'"
+                  [class.app-menu__item--layout-pill]="option.layout === 'pill'"
+                  [class.app-menu__item--active]="option.selected"
+                  [class.app-menu__item--disabled]="option.disabled"
+                  [class.app-menu__item--with-description]="option.description"
+                  [attr.href]="option.disabled ? null : option.href"
+                  [attr.target]="option.target"
+                  [attr.rel]="option.rel"
+                  [attr.role]="option.role"
+                  [attr.aria-disabled]="option.disabled ? 'true' : null"
+                  [attr.aria-checked]="option.checked"
+                  [attr.aria-label]="option.aria"
+                  (click)="selectLinkItem(item, $event)"
+                  >
+                  <ng-container *ngTemplateOutlet="menuItemContent; context: { $implicit: option }"></ng-container>
+                </a>
+              } @else if (option.removable) {
+                <div
+                  class="app-menu__item-row"
+                  [class]="item.palette | menuPalette"
+                  [class.app-menu__item-row--pill]="option.layout === 'pill'"
+                  >
+                  <ng-container *ngTemplateOutlet="menuItemButton; context: { $implicit: option, rowPrimary: true }"></ng-container>
+                  <button
+                    type="button"
+                    class="app-menu__item-remove"
+                    [disabled]="option.disabled"
+                    [attr.aria-label]="option.removeLabel"
+                    (click)="removeItem(item, $event)"
+                    >
+                    <mat-icon>{{ option.removeIcon }}</mat-icon>
+                  </button>
+                </div>
+              } @else {
+                <ng-container *ngTemplateOutlet="menuItemButton; context: { $implicit: option, rowPrimary: false }"></ng-container>
+              }
+            }
+          }
+        </div>
+      }
+    </div>
+  }
+</div>
+
+<ng-template #menuItemContent let-option>
+  @let item = option.item;
+  @let body = !!option.description || (!!option.detail && option.layout === 'pill');
+  @if (option.image || option.fallback) {
+    <span class="app-menu__item-image" [class.app-menu__item-image--circle]="item.imageShape === 'circle'">
+      @if (option.image; as imageUrl) {
+        <img
+          #menuImage [src]="imageUrl"
+          [alt]="option.alt"
+          (error)="showImageFallback(menuImage, true)"
+          (load)="showImageFallback(menuImage, false)"
+        />
+        @if (option.fallback; as imageFallback) {
+          <span data-app-menu-image-fallback hidden>{{ imageFallback }}</span>
+        }
+      } @else {
+        <span>{{ option.fallback }}</span>
+      }
+    </span>
+  } @else if (option.icon) {
+    <mat-icon class="app-menu__item-icon" [class.app-menu__item-icon--symbol]="option.icon.length === 1">{{ option.icon }}</mat-icon>
+  }
+  <span class="app-menu__item-main" [class.app-menu__item-main--with-body]="body">
+    <span class="app-menu__item-header">
+      <span class="app-menu__item-label" data-i18n-ignore>{{ option.label | i18n }}</span>
+      @if (option.check) {
+        <mat-icon class="app-menu__item-check">done</mat-icon>
+      }
+      @if (option.badge; as count) {
+        <span
+          class="app-menu__counter app-menu__counter--header-badge"
+          [class.app-menu__counter--pulse]="option.badgePulse"
+          >
+          {{ count }}
+        </span>
+      }
+      @if (option.count; as count) {
+        <span
+          class="app-menu__counter"
+          [class]="item.counterPalette ? (item.counterPalette | menuPalette) : null"
+          [class.app-menu__counter--palette]="!!item.counterPalette"
+          [class.app-menu__counter--alert]="item.counterTone === 'alert'"
+          [class.app-menu__counter--success]="item.counterTone === 'success'"
+          [class.app-menu__counter--pulse]="option.pulse"
+          >
+          {{ count }}
+        </span>
+      }
+    </span>
+    @if (body) {
+      <span class="app-menu__item-body">
+        @if (option.description) {
+          <span class="app-menu__item-description">{{ option.description | i18n }}</span>
+        }
+        @if (option.detail && option.layout === 'pill') {
+          <span class="app-menu__item-detail app-menu__item-detail--badge">{{ option.detail | i18n }}</span>
+        }
+      </span>
+    }
+  </span>
+  @if (option.detail && option.layout !== 'pill') {
+    <span class="app-menu__item-detail">{{ option.detail | i18n }}</span>
+  }
+  @if (option.nested) {
+    <mat-icon class="app-menu__item-branch">chevron_right</mat-icon>
+  }
+</ng-template>
+
+<ng-template #menuItemButton let-option let-rowPrimary="rowPrimary">
+  @let item = option.item;
+  <button
+    type="button"
+    class="app-menu__item"
+    [class.app-menu__item--row-primary]="rowPrimary"
+    [attr.data-guide-item]="rowPrimary ? null : item.guideId ?? item.id"
+    [class]="rowPrimary ? null : item.palette | menuPalette"
+    [class.app-menu__item--surface-tinted]="item.surface === 'tinted'"
+    [class.app-menu__item--surface-action]="item.surface === 'action'"
+    [class.app-menu__item--layout-pill]="option.layout === 'pill'"
+    [class.app-menu__item--active]="option.selected"
+    [class.app-menu__item--disabled]="option.disabled"
+    [class.app-menu__item--with-description]="option.description"
+    [disabled]="option.disabled"
+    [attr.role]="option.role"
+    [attr.aria-checked]="option.checked"
+    [attr.aria-label]="option.aria"
+    (click)="selectItem(item, $event)"
+    >
+    <ng-container *ngTemplateOutlet="menuItemContent; context: { $implicit: option }"></ng-container>
+  </button>
+</ng-template>

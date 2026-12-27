@@ -1,20 +1,37 @@
 # MyScoutee Components
 
-Reusable Angular controls for forms, menus, popups, SmartLists, calendars,
+Reusable Angular and React controls for forms, menus, popups, SmartLists, calendars,
 media and loading indicators. Applications provide their own data, services,
 translations and branding.
 
 ## Install
 
-Requires Angular 22.2, RxJS 7.8 and compatible Angular Material/CDK peers. Use the Node version in `.nvmrc`.
+Angular requires Angular 22.2, RxJS 7.8 and compatible Material/CDK peers.
+React requires React and React DOM 19.2.4 or compatible versions.
+Use the Node version in `.nvmrc`.
 Development uses Node.js 24 and npm 11.
 
 Configure `@fssrepository:registry=https://npm.pkg.github.com` in `.npmrc`,
 then authenticate with a GitHub token with `read:packages` in your user-level
 configuration. Keep credentials out of Git.
 
-```sh
-npm install @fssrepository/myscoutee-components@1.5.0
+This branch builds `-snapshot-angular` and `-snapshot-react` archives under
+`build/packages/`. Run `npm ci`, `npm run build:matrix` and `npm run pack:matrix`.
+Consumers pin the source commit and verify each tarball against the npm lock.
+Only tagged releases can publish to the registry.
+
+The `-angular` version and the `angular` tag select Angular. The `-react` version
+and the `react` tag select the React ESM package. Each application needs only
+one of them. React applications import the component styles once.
+
+```jsx
+import { SmartList, SingleRow } from '@fssrepository/myscoutee-components';
+import '@fssrepository/myscoutee-components/style.css';
+import '@fssrepository/myscoutee-components/styles/fonts.css';
+
+export function Results({ loadPage }) {
+  return <SmartList loadPage={loadPage} renderItem={row => <SingleRow card={row} />} />;
+}
 ```
 
 ## Self-hosted fonts
@@ -35,11 +52,11 @@ Importing Angular components alone does not load these optional font styles.
 | --- | --- |
 | Component catalogue, setup, examples, styles and release workflow | [PDF](https://github.com/fssrepository/myscoutee-components/blob/master/guides/manuals/MyScoutee_Components_Guide_EN.pdf) |
 | Editable guide and PDF regeneration | [HTML](guides/manuals/components-guide-en.html) · [Instructions](guides/manuals/README.md) |
-| Public API | [Exports](src/public-api.ts) |
+| Public API | [Angular](packages/angular.ts) · [React](packages/react/src/index.ts) |
 | Changes | [Changelog](CHANGELOG.md) · [1.4.6 release notes](releases/v1.4.6.md) |
 | Complete application foundation | [MyScoutee Template](https://github.com/fssrepository/myscoutee-template) |
 
-## Dialog modes
+## Angular dialog modes
 
 `DialogComponent` renders three configurations through its `dialog` input:
 
@@ -68,26 +85,45 @@ and the current public exports describe the 1.5.0 dialog API; application-owned
 
 ```sh
 npm ci
-npm run build
+npm run build:matrix
 npm test
+npm run pack:matrix
 ```
 
-Consumers install an exact published version and run their own Angular build.
-They do not need a components Git submodule, npm workspace or library compiler.
-Run component development and focused library tests in this repository. Run one
-compiler per target; reuse a running watcher.
-Use `npm run test:coverage -- --include=src/path/to/owner.spec.ts` for a focused
-LCOV report in `coverage/components/lcov.info`. The library owns its Sonar settings;
-run the shared Sonar tool against this repository, not an application dependency.
-Every test run also writes `test-results/sonar.xml` through the reporter configured
-in `angular.json`. Sonar imports test counts, durations and failures from that report;
-coverage is imported separately from LCOV. Both generated report directories are ignored.
-Generate reports for the full suite before a complete Sonar analysis:
+The two workspaces live in `packages/angular` and `packages/react`.
+Both consume framework-independent TypeScript, tests and Sass from
+`packages/common`. The Angular entry files sit directly inside `packages/`
+so ng-packagr can compile the shared code inside the same source root.
+
+The root npm lockfile covers both workspaces. Use `npm test -w packages/react` or
+`npm test -w packages/angular` for one suite. The matrix writes checked archives to
+`build/packages/{angular,react}`. Tagged releases publish both after both pass.
+The root `build` and `prepare:release` scripts retain the Angular workflow.
+
+For local checks, choose `test:ui` for one framework's components or
+`test:shared` for the common TypeScript suite on that framework. For example,
+run `npm run test:ui -w packages/angular` or
+`npm run test:shared -w packages/react`. These commands print results to the
+console and preserve the full Sonar reports.
+
+React uses the shared TypeScript date, list and scheduling code and compiles
+the shared Sass at build time. Its package includes the JavaScript, declarations,
+CSS and fonts. It runs without Angular.
+
+Keep generic specs in their workspace. Run one compiler per target and reuse a
+running watcher. Each workspace writes its Sonar test report to
+`test-results/sonar.xml` with repository-relative paths. For both workspaces' coverage reports run
 
 ```sh
 npm run test:coverage
 ../myscoutee-sonarqube/run.sh . scan components
 ```
+
+Both coverage reports include the code each renderer exercises in
+`packages/common/src`. Sonar combines those hits by file. Execution totals
+include each run of the shared specs. Keep cross-framework fixtures in
+`packages/common/testing` so both integration suites can exercise identical
+inputs, as in the SmartList paging tests.
 
 See [Contributing](CONTRIBUTING.md) for focused changes.
 

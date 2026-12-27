@@ -1,0 +1,42 @@
+{
+  "name": "myscoutee-components-react",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit && node build.mjs",
+    "test": "vitest run",
+    "test:ui": "vitest run --reporter=default --exclude=\"../common/**\"",
+    "test:shared": "vitest run --reporter=default ../common/src",
+    "test:coverage": "npm test -- --coverage --coverage.reporter=lcov",
+    "postbuild": "node ../../scripts/fonts.mjs",
+    "posttest": "node ../../scripts/sonar-paths.mjs",
+    "posttest:coverage": "node ../../scripts/sonar-paths.mjs coverage/lcov.info"
+  },
+  "peerDependencies": {
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4"
+  },
+  "dependencies": {
+    "dompurify": "3.4.17",
+    "rxjs": "7.8.2"
+  },
+  "devDependencies": {
+    "@fontsource/roboto": "5.2.10",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitest/coverage-v8": "4.1.12",
+    "esbuild": "0.28.2",
+    "jsdom": "27.4.0",
+    "material-icons": "1.13.14",
+    "postcss": "8.5.31",
+    "postcss-selector-parser": "7.1.0",
+    "react": "19.2.4",
+    "react-dom": "19.2.4",
+    "rollup": "4.65.0",
+    "rollup-plugin-dts": "6.4.1",
+    "sass": "1.104.1",
+    "typescript": "6.0.3",
+    "vitest": "4.1.12",
+    "vitest-sonar-reporter": "3.0.0"
+  }
+}

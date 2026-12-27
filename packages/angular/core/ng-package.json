@@ -1,0 +1,6 @@
+{
+  "lib": {
+    "entryFile": "../../angular-core.ts",
+    "flatModuleFile": "components-core"
+  }
+}

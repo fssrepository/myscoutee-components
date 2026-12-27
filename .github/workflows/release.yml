@@ -1,55 +1,83 @@
-name: Release Components package
+name: Build Angular and React Components
 
 on:
   workflow_dispatch:
+  pull_request:
   push:
+    branches: [master]
     tags: ['v[0-9]*.[0-9]*.[0-9]*']
 
 permissions:
   contents: read
-  packages: write
 
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  release:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        framework: [angular, react]
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
+    env:
+      TARGET: ${{ matrix.framework }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run build -w "packages/$TARGET"
+      - if: matrix.framework == 'angular'
+        run: npm run prepare:release -w packages/angular
+      - run: npm test -w "packages/$TARGET"
+      - name: Pack and check the public package
+        run: node scripts/pack.mjs "$TARGET"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: components-${{ matrix.framework }}
+          path: build/packages/${{ matrix.framework }}/*.tgz
+          if-no-files-found: error
+
+  publish:
+    needs: package
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24'
           registry-url: https://npm.pkg.github.com
           scope: '@fssrepository'
-      - name: Verify package identity
-        run: |
-          node --input-type=module <<'JS'
-          import assert from 'node:assert/strict';
-          import { readFile } from 'node:fs/promises';
-          const pkg = JSON.parse(await readFile('package.json', 'utf8'));
-          assert.match(pkg.version, /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/);
-          assert.equal(pkg.name, '@fssrepository/myscoutee-components');
-          JS
-          echo "PACKAGE_TAG=v$(node -p 'require("./package.json").version')" >> "$GITHUB_ENV"
-      - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: npm run build
-      - run: npm run prepare:release
-      - run: npm test
-      - name: Pack tested release
-        run: npm pack ./dist --pack-destination "$RUNNER_TEMP"
-      - name: Publish and verify registry artifact
-        if: github.event_name == 'push' && github.ref_type == 'tag' && github.ref_name == env.PACKAGE_TAG
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: components-*
+          path: build/packages
+          merge-multiple: true
+      - name: Publish both tested tarballs and verify registry integrity
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        shell: bash
         run: |
           set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
-          archive="$RUNNER_TEMP/fssrepository-myscoutee-components-$version.tgz"
-          npm publish "$archive" --tag latest --registry=https://npm.pkg.github.com
-          expected="$(node --input-type=module -e 'import { createHash } from "node:crypto"; import { readFileSync } from "node:fs"; console.log("sha512-" + createHash("sha512").update(readFileSync(process.argv[1])).digest("base64"))' "$archive")"
-          actual="$(npm view "@fssrepository/myscoutee-components@$version" dist.integrity --registry=https://npm.pkg.github.com)"
-          [[ "$actual" == "$expected" ]]
+          registry=https://npm.pkg.github.com
+          version=${GITHUB_REF_NAME#v}
+          prefix=build/packages/fssrepository-myscoutee-components-$version
+          test -f "$prefix-angular.tgz" && test -f "$prefix-react.tgz" || exit 1
+          for tag in angular react; do
+            release="$version-$tag"
+            archive="build/packages/fssrepository-myscoutee-components-$release.tgz"
+            expected="sha512-$(openssl dgst -sha512 -binary "$archive" | openssl base64 -A)"
+            if ! actual=$(npm view "@fssrepository/myscoutee-components@$release" dist.integrity --prefer-online --registry="$registry"); then
+              npm publish "$archive" --tag "$tag" --registry="$registry" --ignore-scripts
+              actual=$(npm view "@fssrepository/myscoutee-components@$release" dist.integrity --prefer-online --registry="$registry")
+            fi
+            test "$actual" = "$expected"
+          done

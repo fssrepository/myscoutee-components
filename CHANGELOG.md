@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+Angular and React now have separate workspaces, public entry points and test
+suites. Both packages retain the same npm name. Pin the version with an
+`-angular` suffix for Angular 22 or `-react` for React 19. The React package exposes native controls,
+dialogs, forms, media, cards and SmartList with calendar views. See the
+[installation and build instructions](README.md).
+
 Menu buttons share the same trigger presentation for local and outlet
 panels. Supply a drag position to enable dragging a floating launcher.
 Long press activates dragging after 350 ms. Remove `draggable` and

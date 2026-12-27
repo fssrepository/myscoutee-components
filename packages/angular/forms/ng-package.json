@@ -1,0 +1,6 @@
+{
+  "lib": {
+    "entryFile": "../../angular-forms.ts",
+    "flatModuleFile": "components-forms"
+  }
+}

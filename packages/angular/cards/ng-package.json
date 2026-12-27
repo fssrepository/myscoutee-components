@@ -1,0 +1,6 @@
+{
+  "lib": {
+    "entryFile": "../../angular-cards.ts",
+    "flatModuleFile": "components-cards"
+  }
+}

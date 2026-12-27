@@ -1,7 +1,8 @@
-/node_modules/
-/dist/
-/.angular/
-/out-tsc/
-/coverage/
-/test-results/
-/build/
+node_modules/
+dist/
+.angular/
+out-tsc/
+coverage/
+test-results/
+build/
+*.tgz
