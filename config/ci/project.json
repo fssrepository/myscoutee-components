@@ -6,5 +6,8 @@
     "LAB_GITHUB_REPOSITORY": "fssrepository/myscoutee-components"
   },
   "release_notes": "releases/v{version}.md",
-  "release_name": "MyScoutee Components"
+  "release_name": "MyScoutee Components",
+  "targets": [
+    "angular"
+  ]
 }

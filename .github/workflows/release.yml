@@ -2,6 +2,11 @@ name: Build Angular and React Components
 
 on:
   workflow_dispatch:
+    inputs:
+      framework:
+        type: choice
+        options: [angular, react, all]
+        default: angular
   pull_request:
   push:
     branches: [master]
@@ -15,11 +20,31 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      frameworks: ${{ steps.plan.outputs.frameworks }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          sparse-checkout: config/ci
+          persist-credentials: false
+      - id: plan
+        env:
+          REQUESTED: ${{ inputs.framework }}
+        run: |
+          case "$GITHUB_REF_TYPE:$REQUESTED" in
+            tag:*|*:all) targets='["angular","react"]' ;;
+            *:react|*:angular) targets=$(jq -cn --arg t "$REQUESTED" '[$t]') ;;
+            *) targets=$(jq -ce .targets config/ci/project.json) ;;
+          esac
+          echo "frameworks=$targets" >> "$GITHUB_OUTPUT"
   package:
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
-        framework: [angular, react]
+        framework: ${{ fromJSON(needs.plan.outputs.frameworks) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:

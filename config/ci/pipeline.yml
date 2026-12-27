@@ -3,6 +3,8 @@ include:
   - project: "$LAB_CI_PATH"
     ref: "$LAB_CI_REF"
     file: /ci/project.gitlab-ci.yml
+    inputs:
+      targets: ["angular"]
 variables:
   LAB_APPLICATION: "false"
   LAB_FRONTEND: "false"
