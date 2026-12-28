@@ -5,6 +5,16 @@ export interface UiDateRange {
   end: Date;
 }
 
+let shortMonthDay: Intl.DateTimeFormat;
+let weekdayMonthDay: Intl.DateTimeFormat;
+let weekdayMonthDayYear: Intl.DateTimeFormat;
+let clockTime: Intl.DateTimeFormat;
+
+function formatLabel(value: Date, formatter: Intl.DateTimeFormat): string {
+  // Intl.format throws for invalid dates, whereas the Date methods return "Invalid Date".
+  return Number.isNaN(value.getTime()) ? value.toString() : formatter.format(value);
+}
+
 /** Shared calendar operations. Local date and UTC semantics are preserved from AppUtils. */
 export class UiDateUtils {
 
@@ -179,19 +189,25 @@ export class UiDateUtils {
   }
 
   static shortMonthDayLabel(value: Date): string {
-    return value.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    shortMonthDay ??= new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
+    return formatLabel(value, shortMonthDay);
   }
 
   static weekdayMonthDayLabel(value: Date): string {
-    return value.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+    weekdayMonthDay ??= new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+    return formatLabel(value, weekdayMonthDay);
   }
 
   static weekdayMonthDayYearLabel(value: Date): string {
-    return value.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+    weekdayMonthDayYear ??= new Intl.DateTimeFormat('en-US', {
+      weekday: 'short', month: 'short', day: 'numeric', year: 'numeric'
+    });
+    return formatLabel(value, weekdayMonthDayYear);
   }
 
   static clockTimeLabel(value: Date): string {
-    return value.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+    clockTime ??= new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' });
+    return formatLabel(value, clockTime);
   }
 
   static dateTimeRangeLabel(

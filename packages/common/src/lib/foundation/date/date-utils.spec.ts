@@ -152,6 +152,33 @@ describe('UiDateUtils calendar values and parsing', () => {
     expect(d.normalizeDateTimeRangeText('  ', 'Unknown')).toBe('Unknown');
   });
 
+  it('reuses calendar formatters across slots while formatting each timestamp separately', () => {
+    const dates = [local, new Date(2027, 0, 3, 0, 5), new Date(2027, 4, 17, 18, 30), new Date(NaN)];
+    const expected = dates.map(date => [
+      date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+      date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }),
+      date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }),
+      date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+    ]);
+    const labels = (date: Date) => [
+      d.shortMonthDayLabel(date), d.weekdayMonthDayLabel(date), d.weekdayMonthDayYearLabel(date), d.clockTimeLabel(date)
+    ];
+    expect(dates.map(labels)).toEqual(expected);
+    const formatters = vi.spyOn(Intl, 'DateTimeFormat');
+    const dateLabels = vi.spyOn(Date.prototype, 'toLocaleDateString');
+    const timeLabels = vi.spyOn(Date.prototype, 'toLocaleTimeString');
+    try {
+      for (let i = 0; i < 12; i++) labels(dates[i % 3]);
+      expect(formatters).not.toHaveBeenCalled();
+      expect(dateLabels).not.toHaveBeenCalled();
+      expect(timeLabels).not.toHaveBeenCalled();
+    } finally {
+      formatters.mockRestore();
+      dateLabels.mockRestore();
+      timeLabels.mockRestore();
+    }
+  });
+
   it('respects preferred browser locales and supports a non-browser process', () => {
     vi.stubGlobal('navigator', { languages: ['en-US', 'de'], language: 'es' });
     expect(d.smartListDayLabel(local)).toBe('Thu, Feb 29, 2024');
