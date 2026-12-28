@@ -659,6 +659,12 @@ app-popup {
     box-shadow: none;
   }
 
+  // A wrapping article header changes the body height between pages.
+  .ui-popup--height-full:not(.ui-popup--mobile-compact) > .ui-popup__panel >
+    .ui-popup__header--layout-article ~ .ui-popup__body {
+    --smart-list-horizontal-pagination-height: 100dvh;
+  }
+
   .ui-popup.ui-popup--mobile-compact {
     padding: 0.6rem;
     align-items: center;

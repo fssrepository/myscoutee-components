@@ -506,6 +506,7 @@ export interface SingleRowData<TEagerDetail = unknown> extends DisplayData<TEage
   toneClass?: string | null;
   surfaceTone?: SingleRowSurfaceTone | null;
   palette?: AppMenuPalette | null;
+  timestampLabel?: string | null;
   sideLabel?: string | null;
   sideLabelIcon?: string | null;
   sideLabelTone?: SingleRowBadgeTone | null;

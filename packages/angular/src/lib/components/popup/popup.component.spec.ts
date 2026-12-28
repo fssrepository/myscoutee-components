@@ -284,6 +284,18 @@ describe('Popup surfaces and dismissal', () => {
     expect(second).toHaveBeenCalledOnce();
   });
 
+  it('leaves Back and Forward to the router for an addressable popup', () => {
+    const register = vi.fn();
+    TestBed.configureTestingModule({providers: [{provide: OverlayNavigationStore, useValue: {register}}]});
+    const fixture = TestBed.createComponent(PopupComponent);
+    fixture.componentRef.setInput('routeDriven', true);
+    fixture.componentRef.setInput('model', {title: 'Article'});
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('header').textContent).toContain('Article');
+    expect(register).not.toHaveBeenCalled();
+    fixture.destroy();
+  });
+
   it('honors mandatory dialog state on Back and backdrop press, then restores floating close and Back', () => {
     let back!: () => void;
     const token = Symbol('popup');

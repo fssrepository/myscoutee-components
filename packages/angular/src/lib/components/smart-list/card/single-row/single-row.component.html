@@ -123,4 +123,7 @@
       }
     </span>
   }
+  @if (row?.timestampLabel) {
+    <time class="ui-single-row__timestamp" [attr.datetime]="row?.dateIso">{{ row?.timestampLabel }}</time>
+  }
 </article>

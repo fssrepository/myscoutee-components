@@ -156,7 +156,7 @@
             [style.--ui-info-card-title-lines]="card?.titleLines"
             [attr.aria-level]="headingLevel"
             [attr.data-i18n-ignore]="card?.i18nIgnoreContent ? '' : null"
-            >{{ card?.title }}</h4>
+            ><ng-content select="a[cardTitle]">{{ card?.title }}</ng-content></h4>
         }
         @for (row of metaRows; track row) {
           <p

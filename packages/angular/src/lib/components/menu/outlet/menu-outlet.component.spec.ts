@@ -171,11 +171,18 @@ describe('Shared menu outlet', () => {
       wrapper.dispatchEvent(new Event('scroll'));
       menu.fixture.detectChanges();
       expect(refresh).toHaveBeenCalledOnce();
-      expect(menu.host.style.top).toBe('306px');
+      expect(menu.host.style.top).toBe('334px');
+      expect(panel.classList).not.toContain('app-menu__panel--open-up');
+      expect(Number.parseInt(menu.host.style.getPropertyValue('--app-menu-panel-available-height'))).toBeGreaterThan(400);
+      top = 750;
+      wrapper.getBoundingClientRect = () => new DOMRect(100, 470, 500, 300);
+      wrapper.dispatchEvent(new Event('scroll'));
+      menu.fixture.detectChanges();
+      expect(menu.host.style.top).toBe('746px');
       expect(panel.classList).toContain('app-menu__panel--open-up');
       menu.fixture.destroy();
       wrapper.dispatchEvent(new Event('scroll'));
-      expect(refresh).toHaveBeenCalledOnce();
+      expect(refresh).toHaveBeenCalledTimes(2);
     } finally {
       wrapper.remove();
     }

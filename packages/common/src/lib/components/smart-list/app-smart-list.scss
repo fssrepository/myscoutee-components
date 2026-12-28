@@ -894,7 +894,9 @@
   }
 
   .smart-list__surface--horizontal {
-    margin-inline: var(--smart-list-horizontal-mobile-surface-margin, 0.72rem);
+    --list-gutter: var(--smart-list-horizontal-mobile-surface-margin, 0.72rem);
+    --smart-list-pagination-arrow-inline-offset: max(-1.1rem, 0.25rem - var(--list-gutter));
+    margin-inline: var(--list-gutter);
   }
 
   .smart-list__surface--fullscreen,
@@ -932,6 +934,8 @@
 
   .smart-list__surface--horizontal .smart-list__pagination-arrows {
     display: block;
+    top: auto;
+    height: var(--smart-list-horizontal-pagination-height, 100%);
   }
 
   .smart-list__surface--timeline .smart-list__pagination-arrows {

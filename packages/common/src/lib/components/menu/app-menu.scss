@@ -94,7 +94,7 @@ $include-panel: true !default;
   --app-menu-compact-row-gap: 0.24rem;
   --app-menu-compact-row-item-min-width: auto;
   --app-menu-compact-row-item-gap: 0.22rem;
-  --app-menu-compact-row-item-padding-inline: 0.46rem;
+  --app-menu-compact-row-item-padding-inline: 0.5625rem;
   --app-menu-compact-row-item-font-size: 0.74rem;
   --app-menu-compact-row-item-icon-size: 1rem;
 }
@@ -2916,7 +2916,7 @@ a.app-menu__item {
 
 :host(.app-menu-host--layout-mobile.app-menu-host--inline-row-labelled-action.app-menu-host--compact) .app-menu__button-row-item--action.app-menu__button-row-item--labelled {
   gap: 0;
-  padding-inline: 0.26rem;
+  padding-inline: var(--app-menu-compact-row-item-padding-inline);
 }
 
 :host(.app-menu-host--layout-mobile.app-menu-host--inline-row-labelled-action.app-menu-host--compact) .app-menu__button-row-main {

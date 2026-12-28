@@ -286,6 +286,16 @@
   overflow: hidden;
 }
 
+.ui-single-row__timestamp {
+  grid-column: 1 / -1;
+  justify-self: end;
+  align-self: end;
+  color: #536884;
+  font-size: 0.72rem;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
 .ui-single-row__side {
   justify-self: end;
   align-self: center;

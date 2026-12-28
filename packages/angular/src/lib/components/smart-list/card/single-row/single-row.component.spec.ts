@@ -1,6 +1,21 @@
 import { TestBed } from '@angular/core/testing';
 import { SingleRowComponent } from './single-row.component';
 
+it('renders an optional timestamp separately from the counter and row actions', () => {
+  const fixture = TestBed.createComponent(SingleRowComponent);
+  const root: HTMLElement = fixture.nativeElement;
+  const row = { id: 'a', title: 'Row', dateIso: '2026-03-07T08:30:00Z', unread: 2, menuActions: ['remove'] };
+  fixture.componentRef.setInput('row', { ...row, timestampLabel: '07/03/26 08:30' });
+  fixture.detectChanges();
+  const time = root.querySelector('article > time');
+  expect(time?.getAttribute('datetime')).toBe(row.dateIso);
+  expect(time?.textContent).toBe('07/03/26 08:30');
+  expect(root.querySelector('.ui-single-row__corner-counter')?.textContent).toContain('2');
+  fixture.componentRef.setInput('row', row);
+  fixture.detectChanges();
+  expect(root.querySelector('time')).toBeNull();
+});
+
 it('uses the card identity for row actions', () => {
   const fixture = TestBed.createComponent(SingleRowComponent);
   const row = { id: 'row', title: 'Row', menuActions: ['edit', 'delete', 'addOrganizerNote'] };

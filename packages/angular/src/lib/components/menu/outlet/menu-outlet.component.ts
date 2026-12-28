@@ -200,8 +200,9 @@ export class AppMenuOutletComponent<TId extends string = string, TContext = unkn
       const rect = popup.getBoundingClientRect();
       return { ...viewport, left: Math.max(viewport.left, rect.left), right: Math.min(viewport.right, rect.right) };
     }
-    return appMenuAncestorBounds(triggerElement.parentElement, viewport,
+    const { left, right } = appMenuAncestorBounds(triggerElement.parentElement, viewport,
       (element, style) => this.isMenuLayoutBoundary(element, style));
+    return { ...viewport, left, right };
   }
 
   private isMenuLayoutBoundary(element: HTMLElement, style: CSSStyleDeclaration): boolean {

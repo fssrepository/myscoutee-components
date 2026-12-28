@@ -5,7 +5,7 @@
       [attr.aria-hidden]="card.imageAlt ? null : 'true'"></div>
   }
   <div class="ui-detail-card__copy">
-    <h2>{{ card.title }}</h2>
+    <h2><ng-content select="a[cardTitle]">{{ card.title }}</ng-content></h2>
     <div class="ui-detail-card__body" [innerHTML]="card.contentHtml"></div>
   </div>
 </article>

@@ -80,6 +80,8 @@ export class PopupComponent<TContext = unknown> implements OnInit, OnChanges, On
   @Input() zIndex: number | null = null;
   /** Keep expensive content mounted without retaining an invisible modal layer. */
   @Input() active = true;
+  /** A router-owned popup already has a browser history entry. */
+  @Input() routeDriven = false;
 
   @Output() readonly close = new EventEmitter<Event>();
   @Output() readonly menuSelect = new EventEmitter<PopupMenuSelectEvent<TContext>>();
@@ -170,9 +172,11 @@ export class PopupComponent<TContext = unknown> implements OnInit, OnChanges, On
     if (this.active && !this.presenceToken) {
       this.presenceToken = this.popupPresenceStore.register(this.zIndex, this.popupModel.backdrop !== false);
       this.registeredZIndex = this.popupPresenceStore.layer(this.presenceToken) ?? this.registeredZIndex;
-      this.navigationToken = this.overlayNavigation.register(() => {
-        if (this.showClose || this.closeOnBackdrop) this.emitClose(new Event('back'));
-      });
+      if (!this.routeDriven) {
+        this.navigationToken = this.overlayNavigation.register(() => {
+          if (this.showClose || this.closeOnBackdrop) this.emitClose(new Event('back'));
+        });
+      }
     } else if (!this.active) {
       this.clearPresence();
     }
