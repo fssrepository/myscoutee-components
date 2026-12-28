@@ -432,6 +432,8 @@ export interface SmartListConfig<T, TFilters extends SmartListFilters = SmartLis
     state?: SmartListConfigValue<SmartListHeaderProgressState, TFilters>;
   };
   pagination?: {
+    /** Zero-based selection within the first loaded horizontal page. */
+    initialIndex?: number;
     mode?: SmartListPaginationMode | ((item: T | null, query: ListQuery<TFilters>) => SmartListPaginationMode);
     /** Keep the fullscreen view mounted against the same loaded page while the list is visible. */
     retainFullscreen?: SmartListConfigValue<boolean, TFilters>;

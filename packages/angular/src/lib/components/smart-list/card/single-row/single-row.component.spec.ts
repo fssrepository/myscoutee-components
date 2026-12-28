@@ -51,6 +51,17 @@ it('groups row badges once per input and gives unread messages counter priority'
   expect(root.querySelector('.ui-single-row__menu-badge')?.textContent?.trim()).toBe('2');
 });
 
+it('applies and clears the purple palette when a list row is reused', () => {
+  const fixture = TestBed.createComponent(SingleRowComponent);
+  fixture.componentRef.setInput('row', { id: 'one', title: 'One', palette: 'purple' });
+  fixture.detectChanges();
+  const purple = () => fixture.nativeElement.querySelector('.ui-single-row--palette-purple');
+  expect(purple()).not.toBeNull();
+  fixture.componentRef.setInput('row', { id: 'two', title: 'Two' });
+  fixture.detectChanges();
+  expect(purple()).toBeNull();
+});
+
 it('renders a leading avatar and badges and only activates a clickable row', () => {
   const fixture = TestBed.createComponent(SingleRowComponent);
   const clicks = vi.fn(), menu = vi.fn();

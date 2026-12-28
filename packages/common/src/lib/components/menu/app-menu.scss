@@ -1378,6 +1378,9 @@ $include-panel: true !default;
 .app-menu__panel--dropdown-list > .app-menu__items {
   flex: 0 1 auto;
   min-height: 0;
+  // Keep the first row's 1px hover lift inside the scroll area.
+  padding-top: 1px;
+  margin-top: -1px;
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;

@@ -340,6 +340,19 @@ describe('SmartList scrolling, pagination and retained card views', () => {
     expect(host.state).toHaveBeenLastCalledWith(expect.objectContaining({ cursorIndex: 1 }));
   });
 
+  it('starts on the configured horizontal item without animating across earlier cards', async () => {
+    const { port, list, host, dispatch, tick } = await render({
+      orientation: 'horizontal', snapMode: 'mandatory', pagination: { mode: 'arrows', initialIndex: 2 }
+    }, { loader: () => of({ items: rows, total: rows.length, nextCursor: null }) });
+    expect(port.scrollLeft).toBe(200);
+    expect(list.cursorItem()).toEqual(rows[2]);
+    expect(host.state.mock.calls.filter(([s]) => s.items.length)[0][0].cursorIndex).toBe(2);
+    port.scrollLeft = 100;
+    dispatch('scroll');
+    await tick(300);
+    expect(list.cursorItem()).toEqual(rows[1]);
+  });
+
   it('cancels the pending smooth scroll when a compact rail realigns after a resize', async () => {
     const { list, port, scrollTo, tick, dispatch } = await render({
       orientation: 'horizontal', compactHorizontal: true, pagination: { mode: 'arrows' }

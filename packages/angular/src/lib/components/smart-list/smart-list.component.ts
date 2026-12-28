@@ -2004,6 +2004,10 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
     if (nextItems.length > 0) this.pageIndex += 1;
     this.initialLoading = false;
     this.finiteStepper.syncBounds();
+    const initialIndex = this.config.pagination?.initialIndex;
+    if (isInitial && this.isHorizontalList() && initialIndex != null && Number.isFinite(initialIndex)) {
+      this.finiteStepper.setIndex(Math.max(0, Math.min(this.items.length - 1, Math.trunc(initialIndex))), { notify: false });
+    }
   }
 
   private applyAnchorPageResult(
@@ -2341,7 +2345,9 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
       if (!scrollElement || this.currentViewMode !== 'list') {
         return;
       }
-      if (applyInitialAnchor && this.initialListScrollAnchor() === 'end') {
+      if (applyInitialAnchor && this.isHorizontalList() && this.config.pagination?.initialIndex != null) {
+        this.alignHorizontalItem(scrollElement, this.finiteStepper.state().index, 'instant');
+      } else if (applyInitialAnchor && this.initialListScrollAnchor() === 'end') {
         scrollElement.scrollTop = scrollElement.scrollHeight;
       } else if (applyInitialAnchor && this.initialListScrollAnchor() === 'start' && this.isReversedListFlow()) {
         scrollElement.scrollTop = 0;
@@ -3755,27 +3761,27 @@ private updateListSnapNearEndSuppression(scrollElement?: HTMLDivElement | null):
       if (!scrollElement || !this.isHorizontalList()) {
         return;
       }
-      const itemElement = this.ownedListElement<HTMLElement>(
-        scrollElement,
-        `.smart-list__item-shell[data-smart-list-index="${index}"]`
-      );
-      if (!itemElement) {
-        return;
-      }
-      if (behavior === 'smooth') {
-        this.horizontalCursorScrollLockTargetIndex = index;
-        this.scheduleHorizontalCursorScrollLockRelease(scrollElement);
-      } else {
-        this.clearHorizontalCursorScrollLock();
-      }
-      this.scrollToListSnapPosition(scrollElement, this.listSnapTargetPosition(scrollElement, itemElement), behavior);
+      this.alignHorizontalItem(scrollElement, index, behavior);
       this.updateScrollProgress(scrollElement);
     };
-    if (typeof globalThis.requestAnimationFrame === 'function') {
-      globalThis.requestAnimationFrame(() => globalThis.requestAnimationFrame(run));
+    this.afterListLayout(run);
+  }
+
+  private alignHorizontalItem(scrollElement: HTMLDivElement, index: number, behavior: ScrollBehavior): void {
+    const itemElement = this.ownedListElement<HTMLElement>(
+      scrollElement,
+      `.smart-list__item-shell[data-smart-list-index="${index}"]`
+    );
+    if (!itemElement) {
       return;
     }
-    setTimeout(run, 0);
+    if (behavior === 'smooth') {
+      this.horizontalCursorScrollLockTargetIndex = index;
+      this.scheduleHorizontalCursorScrollLockRelease(scrollElement);
+    } else {
+      this.clearHorizontalCursorScrollLock();
+    }
+    this.scrollToListSnapPosition(scrollElement, this.listSnapTargetPosition(scrollElement, itemElement), behavior);
   }
 
   private syncHorizontalViewportAfterResize(): void {

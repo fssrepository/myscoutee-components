@@ -489,6 +489,7 @@
 }
 
 @each $palette, $surface in (
+  'purple': (colors.$purple-background, colors.$purple-border, colors.$purple-foreground),
   'gold': (colors.$gold-background, colors.$gold-border, colors.$gold-foreground),
   'rose': (colors.$rose-background, colors.$rose-border, colors.$rose-icon)
 ) {

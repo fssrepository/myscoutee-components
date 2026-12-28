@@ -232,6 +232,7 @@ export const CARD_MENU_ACTIONS: Readonly<Record<CardMenuActionId, CardMenuAction
     icon: 'support_agent'
   },
   assetAvailability: { label: 'asset.availability', icon: 'event_available', tone: 'default' },
+  blockUser: { label: 'contact.chat.block', icon: 'block', tone: 'destructive' },
   bookEvent: { label: 'book.event', icon: 'person_add', tone: 'accent' },
   borrowAsset: { label: 'borrow', icon: 'volunteer_activism', tone: 'accent' },
   capacity: { label: 'capacity', icon: 'groups' },
@@ -250,6 +251,7 @@ export const CARD_MENU_ACTIONS: Readonly<Record<CardMenuActionId, CardMenuAction
   followOrganizer: { label: 'event.following.follow', icon: 'rss_feed' },
   unfollowOrganizer: { label: 'event.following.unfollow', icon: 'remove_circle_outline' },
   feature: { label: 'feature', icon: 'star', tone: 'accent' },
+  inviteMembers: { label: 'invite.members', icon: 'person_add', tone: 'positive' },
   joinResource: { label: 'join.resource', icon: 'login', tone: 'accent' },
   joinWaitlist: { label: 'join.waiting.list', icon: 'hourglass_empty', tone: 'accent' },
   leaveEvent: { label: 'leave.event', icon: 'exit_to_app', tone: 'warning' },

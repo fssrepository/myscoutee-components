@@ -1,6 +1,14 @@
 import { buildCardMenuItems } from './card-menu.helpers';
 
 describe('shared card action menus', () => {
+  it('distinguishes a personal block from a support case action', () => {
+    const card = { menuActions: ['inviteMembers', 'blockUser'] };
+    expect(buildCardMenuItems(card, null, 'tinted', 'default')).toMatchObject([
+      { id: 'inviteMembers', icon: 'person_add', label: 'invite.members', palette: 'teal', context: { card } },
+      { id: 'blockUser', icon: 'block', label: 'contact.chat.block', palette: 'danger', context: { card } }
+    ]);
+  });
+
   it.each([['action', 'blue'], ['tinted', 'default']] as const)('keeps %s surfaces, palettes and action contexts', (surface, palette) => {
     const card = { id: 'card', menuActions: ['edit', 'delete', 'addOrganizerNote', 'not-an-action', 'feature'] };
     const items = buildCardMenuItems(card, { source: 'list', card: 'old', action: 'old' }, surface, palette);
