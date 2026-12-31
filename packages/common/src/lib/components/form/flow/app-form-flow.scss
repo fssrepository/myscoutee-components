@@ -320,6 +320,7 @@
 }
 
 .form-flow__group-header-menu {
+  --app-menu-row-width: max-content;
   margin-inline-start: auto;
 }
 
@@ -518,7 +519,7 @@
 
 .form-flow__controls {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: var(--form-flow-control-columns, repeat(2, minmax(0, 1fr)));
   grid-auto-rows: max-content;
   align-content: start;
   align-items: start;
@@ -571,7 +572,7 @@
   max-width: 100%;
   --app-menu-row-wrap: wrap;
   --app-menu-row-justify: flex-start;
-  --app-menu-row-item-width: 9.5rem;
+  --app-menu-row-item-width: var(--form-flow-menu-item-width, 9.5rem);
   --app-menu-row-item-flex: 0 0 auto;
 }
 

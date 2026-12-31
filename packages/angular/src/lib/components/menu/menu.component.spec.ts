@@ -587,6 +587,7 @@ describe('AppMenuComponent delayed drag', () => {
     component.layout = 'row';
     component.items = [{
       id: 'https-enabled',
+      surface: 'tinted',
       label: 'On',
       kind: 'toggle',
       layout: 'pill',
@@ -600,7 +601,7 @@ describe('AppMenuComponent delayed drag', () => {
     const host = fixture.nativeElement as HTMLElement;
     expect(
       host.querySelector(
-        '.app-menu__button-row-toggle.app-menu__tabs-toggle--active'
+        '.app-menu__button-row-item--surface-tinted .app-menu__button-row-toggle.app-menu__tabs-toggle--active'
       )
     ).not.toBeNull();
   });

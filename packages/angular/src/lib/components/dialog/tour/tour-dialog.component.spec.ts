@@ -675,6 +675,26 @@ describe('Guide first visible frame', () => {
     expect(guide.setTourVisible).toHaveBeenLastCalledWith(false);
   });
 
+  it('opens a menu identified by the FormFlow field around its trigger', () => {
+    const control = document.createElement('div');
+    control.dataset['guideField'] = 'visibility:trigger';
+    const menu = document.createElement('app-menu');
+    control.append(menu);
+    surface.append(control);
+    const trigger = field('options', 70, menu);
+    trigger.className = 'app-menu__trigger';
+    trigger.setAttribute('aria-haspopup', 'menu');
+    trigger.setAttribute('aria-expanded', 'false');
+    const open = vi.fn(() => trigger.setAttribute('aria-expanded', 'true'));
+    trigger.addEventListener('click', open);
+    setFields([{ id: 'visibility:trigger', group: 'menus', order: 0 }]);
+    fixture.detectChanges();
+    paint();
+    expect(presentGuide().querySelector('h3')?.textContent).toBe('visibility:trigger');
+    expect(open).toHaveBeenCalledOnce();
+    expect(trigger.scrollIntoView).toHaveBeenCalled();
+  });
+
   it('recognizes a standalone menu trigger by its advertised items and skips unrelated popup buttons', () => {
     const unrelated = field('tools', 40);
     unrelated.setAttribute('aria-haspopup', 'menu');

@@ -167,7 +167,7 @@ describe('SmartList live updates', () => {
   });
 
   const rows = ['A', 'B', 'C', 'D'].map(label => ({ id: label.toLowerCase(), label }));
-  function render(config: SmartListConfig<Row> = {}) {
+  function render(config: SmartListComponent<Row>['config'] = {}) {
     const fixture = TestBed.createComponent(LiveListHost);
     Object.assign(fixture.componentInstance.config, { pageSize: 2, mobilePageSizeCap: null }, config);
     fixture.detectChanges();
@@ -176,6 +176,199 @@ describe('SmartList live updates', () => {
     list.stateChange.subscribe(state);
     return { fixture, list, state };
   }
+
+  it('indexes alternate IDs during grouping and resolves the first match after changes', () => {
+    const lookupKey = vi.fn((row: Row) => row.label || undefined);
+    const { list } = render({ trackBy: (_, row) => row.id, lookupKey });
+    expect(list.visibleItemByLookupKey('last')).toBeUndefined();
+    const data = Array.from({ length: 300 }, (_, i) => ({ id: String(i), label: String(i) }));
+    data[0].label = '';
+    data[299].label = 'last';
+    list.replaceVisibleItems(data);
+    lookupKey.mockClear();
+    expect(list.visibleItemByLookupKey('last')).toBe(data[299]);
+    expect(list.visibleItemByLookupKey('absent')).toBeUndefined();
+    expect(lookupKey).not.toHaveBeenCalled();
+    list.patchVisibleItemByKey('299', { label: 'last' });
+    expect(list.visibleItemByLookupKey('last')).toBe(list.itemsSnapshot()[299]);
+    expect(lookupKey.mock.calls.every(([row]) => row.id === '299')).toBe(true);
+    list.patchVisibleItemByKey('0', { label: 'last' });
+    expect(list.visibleItemByLookupKey('last')?.id).toBe('0');
+    list.removeVisibleItemByIdentity('0');
+    expect(list.visibleItemByLookupKey('last')?.id).toBe('299');
+    list.replaceVisibleItems([]);
+    expect(list.visibleItemByLookupKey('last')).toBeUndefined();
+  });
+
+  it('updates one keyed row without re-reading other identities or group labels', () => {
+    const trackBy = vi.fn((_index: number, item: Row) => item.id);
+    const groupBy = vi.fn((item: Row) => item.label[0]);
+    const { fixture, list, state } = render({ trackBy, groupBy });
+    const data = Array.from({ length: 300 }, (_, i) => ({ id: String(i), label: (i < 150 ? 'A' : 'B') + i }));
+    list.replaceVisibleItems(data, { total: 345, nextCursor: 'next' });
+    fixture.detectChanges();
+    const previous = list.itemsSnapshot();
+    const oldGroups = state.mock.lastCall![0].groups;
+    const before = list['listRows'](true);
+    const other = fixture.nativeElement.querySelector('[data-id="2"]');
+    other.focus();
+    trackBy.mockClear();
+    groupBy.mockClear();
+    state.mockClear();
+    expect(list.visibleItemByKey(299)).toBe(previous[299]);
+    expect(list.visibleItemByKey('missing')).toBeUndefined();
+    expect(list.patchVisibleItemByKey('299', { label: 'B updated' })).toBe(true);
+    fixture.detectChanges();
+    expect(groupBy.mock.calls.map(([row]) => row.id)).toEqual(['299']);
+    expect(new Set(trackBy.mock.calls.map(([, row]) => row.id))).toEqual(new Set(['299']));
+    expect(list['listRows'](true)[0]).toBe(before[0]);
+    expect(list['listRows'](true)[1][148]).toBe(before[1][148]);
+    expect(previous[299].label).toBe('B299');
+    expect(oldGroups[1].items[149].label).toBe('B299');
+    expect(state).toHaveBeenCalledOnce();
+    expect(state.mock.lastCall![0]).toMatchObject({ total: 345, hasMore: true });
+    expect(document.activeElement).toBe(other);
+    const updated = fixture.nativeElement.querySelector('[data-id="299"]');
+    expect(updated.textContent).toBe('B updated');
+    expect(updated.dataset.source).toBe('B updated');
+    expect(list.sourceItemSnapshot('299')).toBe(list.itemsSnapshot()[299]);
+    expect(list.patchVisibleItemByKey('missing', {})).toBe(false);
+    expect(list.patchVisibleItemByKey('299', row => row)).toBe(false);
+    expect(list.patchVisibleItemByKey('299', { label: 'C moved' })).toBe(true);
+    expect(state.mock.lastCall![0].groups[2]).toMatchObject({ label: 'C', startIndex: 299 });
+    expect(list.patchVisibleItemByKey('299', { id: 'moved' })).toBe(true);
+    expect(list.patchVisibleItemByKey('299', {})).toBe(false);
+    expect(list.patchVisibleItemByKey('moved', { label: 'C done' })).toBe(true);
+    expect(list.visibleItemByKey('299')).toBeUndefined();
+    expect(list.visibleItemByKey('moved')?.label).toBe('C done');
+    expect(list.removeVisibleItemByIdentity('moved', { totalDelta: -2 })).toBe(true);
+    expect(list.visibleItemByKey('moved')).toBeUndefined();
+    expect(list.totalItemCount()).toBe(343);
+    expect(list.reinsertVisibleItem(data[0])).toBe(false);
+    list.replaceVisibleItems([]);
+    expect(list.patchVisibleItemByKey('moved', {})).toBe(false);
+  });
+
+  it('keeps the original source for a display edit and rejects missing keys without a predicate scan', () => {
+    const trackBy = vi.fn((_index: number, row: Row) => row.id);
+    const convert = (source: Row) => ({ ...source, smartListKey: source.id });
+    const { list } = render({
+      trackBy, converter: { convert, convertList: (input: readonly Row[]) => input.map(convert) }
+    });
+    const data = Array.from({ length: 300 }, (_, i) => ({ id: String(i), label: 'Card ' + i }));
+    list.replaceVisibleItems(list.convertItems(data));
+    trackBy.mockClear();
+    const search = vi.spyOn(list, 'patchVisibleItem');
+    const remove = vi.spyOn(list, 'removeVisibleItems');
+    expect(list.patchConvertedVisibleItem({ id: 'gone', label: 'Late' })).toBe(false);
+    expect(list.removeVisibleItemByIdentity('gone')).toBe(false);
+    expect(search).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
+    expect(trackBy).not.toHaveBeenCalled();
+    expect(list.patchVisibleItemByKey('299', { label: 'Published' })).toBe(true);
+    expect(list.visibleItemByKey('299')?.label).toBe('Published');
+    expect(list.sourceItemSnapshot('299')).toBe(data[299]);
+    expect(new Set(trackBy.mock.calls.map(([, row]) => row.id))).toEqual(new Set(['299']));
+  });
+
+  it('resolves converter identities on lists without a configured track index', () => {
+    const convert = (source: Row) => ({ ...source, smartListKey: source.id });
+    const { list } = render({
+      trackBy: undefined, converter: { convert, convertList: (input: readonly Row[]) => input.map(convert) }
+    });
+    list.replaceVisibleItems(list.convertItems(rows));
+    const edited = { ...rows[1], label: 'Updated' };
+    expect(list.patchConvertedVisibleItem(edited)).toBe(true);
+    expect(list.sourceItemSnapshot(edited.id)).toBe(edited);
+    expect(list.itemsSnapshot()[1].label).toBe('Updated');
+  });
+
+  it('removes a converted row by position without filtering and keeps both adjacent sources', () => {
+    const shared = { id: 'same', label: 'Same' };
+    const { list } = render({
+      trackBy: index => index,
+      converter: { convert: () => shared, convertList: (input: readonly Row[]) => input.map(() => shared) }
+    });
+    list.replaceVisibleItems(list.convertItems(rows), { total: 15 });
+    const filter = vi.spyOn(list, 'removeVisibleItems');
+    expect(list.removeVisibleItemByIdentity('1', { totalDelta: 0 })).toBe(true);
+    expect(filter).not.toHaveBeenCalled();
+    expect(list.sourceItemsSnapshot()).toEqual([rows[0], rows[2], rows[3]]);
+    expect(list.totalItemCount()).toBe(15);
+  });
+
+  it('updates the last sorted card and its source without visiting unrelated cards', () => {
+    const trackBy = vi.fn((_index: number, row: Row) => row.id);
+    const groupBy = vi.fn((row: Row) => row.id[0]);
+    const sortKey = vi.fn((row: Row) => Number(row.id));
+    const convert = (source: Row) => ({ ...source, smartListKey: source.id, label: source.label.toLowerCase() });
+    const { fixture, list } = render({
+      trackBy, groupBy, sortable: { sortKey }, cacheable: true,
+      converter: { convert, convertList: (input: readonly Row[]) => input.map(convert) }
+    });
+    const data = Array.from({ length: 300 }, (_, i) => ({ id: String(i), label: 'Card ' + i }));
+    list.replaceVisibleItems(list.convertItems(data));
+    fixture.detectChanges();
+    const snapshots = vi.spyOn(list, 'sourceItemsSnapshot');
+    trackBy.mockClear();
+    groupBy.mockClear();
+    sortKey.mockClear();
+    const changed = { id: '299', label: 'Updated' };
+    expect(list.patchConvertedVisibleItem(changed)).toBe(true);
+    fixture.detectChanges();
+    expect(snapshots).not.toHaveBeenCalled();
+    expect(new Set(trackBy.mock.calls.map(([, row]) => row.id))).toEqual(new Set(['299']));
+    expect(groupBy.mock.calls.map(([row]) => row.id)).toEqual(['299']);
+    expect(sortKey.mock.calls.map(([row]) => row.id)).toEqual(['299', '299']);
+    expect(list.sourceItemSnapshot('299')).toBe(changed);
+    const button = fixture.nativeElement.querySelector('[data-id="299"]');
+    expect(button.textContent).toBe('updated');
+    expect(button.dataset.source).toBe('Updated');
+    const refresh = vi.fn();
+    list.refresh.subscribe(refresh);
+    expect(list.upsertConvertedVisibleItem(data[299])).toBe(true);
+    expect(refresh.mock.lastCall![0].sourceItems[299]).toBe(data[299]);
+    expect(refresh).toHaveBeenCalledOnce();
+    list.config.sortable = { sortKey: row => row.label };
+    const moved = { id: '299', label: 'A new first' };
+    expect(list.patchConvertedVisibleItem(moved)).toBe(true);
+    expect(list.itemsSnapshot()[0].id).toBe('299');
+    expect(refresh.mock.lastCall![0].sourceItems[0]).toBe(moved);
+    expect(list.sourceItemSnapshot('298')).toBe(data[298]);
+  });
+
+  it('addresses direct rows loaded through the pager, including appended pages', async () => {
+    const { list } = render();
+    list.loadPage = query => of({ items: rows.slice(query.page * 2, query.page * 2 + 2), total: 4 });
+    await list.preloadNextListPage({ force: true });
+    await list.preloadNextListPage({ force: true });
+    expect(list.patchVisibleItemByKey('d', row => ({ ...row, label: 'Updated' }))).toBe(true);
+    expect(list.sourceItemSnapshot('d')).toEqual({ id: 'd', label: 'Updated' });
+    expect(list.itemsSnapshot().map(row => row.label)).toEqual(['A', 'B', 'C', 'Updated']);
+  });
+
+  it('rejects ambiguous track keys and keeps sorting, cache keys and fullscreen cards current', () => {
+    const { fixture, list } = render({ cacheable: { identity: item => item.label } });
+    list.replaceVisibleItems([rows[0], rows[0]]);
+    expect(list.patchVisibleItemByKey('a', { label: 'duplicate' })).toBe(false);
+    list.replaceVisibleItems(rows);
+    expect(list.patchVisibleItemByKey('a', { label: 'Z' })).toBe(true);
+    expect(list.sourceItemSnapshot('A')).toBeUndefined();
+    expect(list.sourceItemSnapshot('Z')).toEqual({ id: 'a', label: 'Z' });
+    list.config.sortable = { sortKey: row => row.label };
+    expect(list.patchVisibleItemByKey('d', { label: '0' })).toBe(true);
+    expect(list.itemsSnapshot()[0].id).toBe('d');
+    list.config.sortable = false;
+    list.config.cacheable = false;
+    list.replaceVisibleItems(rows);
+    fixture.detectChanges();
+    for (const row of rows.slice(0, 3)) {
+      expect(list.patchVisibleItemByKey(row.id, { label: row.id })).toBe(true);
+      fixture.detectChanges();
+    }
+    const stack = list['fullscreenCards'](false)!;
+    expect([stack.current, stack.next, stack.third].map(card => card?.$implicit.label)).toEqual(['a', 'b', 'c']);
+  });
 
   it('treats a malformed page as empty and allows an explicit reload to recover', async () => {
     const { list, state } = render();
@@ -610,6 +803,54 @@ describe('SmartList live updates', () => {
     list.loadPage = () => of({ items: [rows[1], rows[2]], total: 6 });
     await list.refreshVisibleItems();
     expect(state.mock.lastCall?.[0]).toMatchObject({ items: [rows[1], rows[2]], hasMore: true });
+  });
+
+  it('keeps a single server revision in place but moves a changed sort key', async () => {
+    const identity = vi.fn((row: Row) => row.id);
+    const data = Array.from({ length: 300 }, (_, id) => ({ id: String(id), label: String(id).padStart(3, '0') }));
+    const revised = { ...data[200] };
+    const load = vi.fn(() => of({ removedIds: [], upserts: [revised], total: 345 }));
+    const { list } = render({
+      cacheable: { identity }, trackBy: (_index, row) => row.id, sortable: { sortKey: row => row.label },
+      pollDelta: { revision: () => 1, position: row => row.id, load }
+    });
+    list.replaceVisibleItems(data);
+    const previous = list.itemsSnapshot();
+    identity.mockClear();
+    await list.refreshVisibleItems();
+    expect(identity.mock.calls.length).toBeLessThan(310);
+    expect(list.visibleItemByKey('200')).toBe(revised);
+    expect(previous[200]).toBe(data[200]);
+    load.mockReturnValueOnce(of({ removedIds: [], upserts: [{ ...revised }], total: Number.NaN }));
+    await list.refreshVisibleItems();
+    expect(list.totalItemCount()).toBe(345);
+    load.mockReturnValueOnce(of({ removedIds: [], upserts: [{ ...revised, label: 'Z' }], total: 345 }));
+    await list.refreshVisibleItems();
+    expect(list.itemsSnapshot().at(-1)?.id).toBe('200');
+    load.mockReturnValueOnce(of({ removedIds: [], upserts: [{ ...revised, id: 'new' }], total: 345 }));
+    await list.refreshVisibleItems();
+    expect(list.itemsSnapshot()[200].id).toBe('new');
+  });
+
+  it('merges a delta once and orders repeated updates after earlier ties', async () => {
+    const identity = vi.fn((row: Row) => row.id);
+    const sortKey = vi.fn((row: Row) => row.label);
+    const data = Array.from({ length: 300 }, (_, id) => ({ id: String(id), label: 'A' }));
+    const changed = data.slice(-10).map(row => ({ ...row, label: 'B' }));
+    const last = { ...changed[0] };
+    const { list } = render({
+      cacheable: { identity }, sortable: { sortKey },
+      pollDelta: { revision: row => row.label, position: row => row.id,
+        load: () => of({ removedIds: ['290'], upserts: [...changed, last], total: 300 }) }
+    });
+    list.replaceVisibleItems(data);
+    identity.mockClear();
+    sortKey.mockClear();
+    await list.refreshVisibleItems();
+    expect(list.itemsSnapshot().slice(-10)).toEqual([...changed.slice(1), last]);
+    expect(list.itemsSnapshot().at(-1)).toBe(last);
+    expect(identity.mock.calls.length).toBeLessThan(4 * data.length);
+    expect(sortKey.mock.calls.length).toBeLessThan(110);
   });
 
   it('polls revisions and the loaded tail, merges only changed rows, and honors an unchanged reply', async () => {

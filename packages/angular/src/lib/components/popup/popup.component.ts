@@ -83,7 +83,7 @@ export class PopupComponent<TContext = unknown> implements OnInit, OnChanges, On
   /** A router-owned popup already has a browser history entry. */
   @Input() routeDriven = false;
 
-  @Output() readonly close = new EventEmitter<Event>();
+  @Output() readonly closeRequested = new EventEmitter<Event>();
   @Output() readonly menuSelect = new EventEmitter<PopupMenuSelectEvent<TContext>>();
   @Output() readonly action = new EventEmitter<PopupActionEvent>();
   @Output() readonly dateInputChange = new EventEmitter<PopupDateInputChangeEvent<TContext>>();
@@ -257,7 +257,7 @@ export class PopupComponent<TContext = unknown> implements OnInit, OnChanges, On
 
   protected emitClose(event: Event): void {
     this.popupModel.onClose?.(event);
-    this.close.emit(event);
+    this.closeRequested.emit(event);
   }
 
   protected selectMenuItem(

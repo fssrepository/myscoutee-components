@@ -1177,7 +1177,7 @@ export class SlotsInputComponent implements OnChanges, DoCheck, ControlValueAcce
       };
     }
 
-    const overrideDateValue = this.parseOverrideDate(overrideDate);
+    const overrideDateValue = UiDateUtils.parseDateOnlyLocal(overrideDate);
     const shiftedStartAt = overrideDateValue
       ? UiDateUtils.applyDatePartToIsoLocal(this.resolvedConfig.startAtIso, overrideDateValue)
       : null;
@@ -1240,9 +1240,5 @@ export class SlotsInputComponent implements OnChanges, DoCheck, ControlValueAcce
 
   private parseDateValue(value: unknown): Date | null {
     return UiDateUtils.parseDate(value);
-  }
-
-  private parseOverrideDate(value: unknown): Date | null {
-    return UiDateUtils.parseDateOnly(value);
   }
 }

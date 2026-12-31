@@ -899,7 +899,7 @@ $include-panel: true !default;
 .app-menu__button-row-toggle {
   position: relative;
   z-index: 3;
-  margin-left: 0.12rem;
+  margin-inline-start: auto;
 }
 
 .app-menu__button-row-label {
@@ -2683,6 +2683,11 @@ a.app-menu__item {
   box-shadow: none;
 }
 
+:where(.app-menu__panel--dropdown-list) .app-menu__palette--ink .app-menu__counter {
+  background: #fff;
+  color: #171a21;
+}
+
 .app-menu__panel--dropdown-list .app-menu__counter--alert {
   min-width: 20px;
   width: auto;
@@ -3046,7 +3051,9 @@ a.app-menu__item {
 
 @if $include-panel {
 
-// Keep OFF rows pale on hover; ON rows retain the category's active fill.
+// A tinted toggle keeps the selected state on its switch.
+.app-menu__button-row-item--toggle.app-menu__button-row-item--surface-tinted.app-menu__button-row-item--labelled,
+.app-menu__button-row-item--toggle.app-menu__button-row-item--surface-tinted.app-menu__button-row-item--labelled:hover,
 .app-menu__button-row-item--labelled[data-toggle-palette]:not(.app-menu__button-row-item--active),
 .app-menu__button-row-item--labelled[data-toggle-palette]:not(.app-menu__button-row-item--active):hover {
   background: var(--app-menu-bg);

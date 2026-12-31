@@ -15,7 +15,7 @@ class RetainedPopup { open = signal(true); }
  template: `
   <app-popup [model]="{title: 'Parent'}"><input value="draft"></app-popup>
   @if (childOpen()) {
-    <app-popup [model]="{title: 'Child'}" (close)="childOpen.set(false)">Details</app-popup>
+    <app-popup [model]="{title: 'Child'}" (closeRequested)="childOpen.set(false)">Details</app-popup>
   }
 ` })
 class StackedPopups { childOpen = signal(false); }
@@ -305,7 +305,7 @@ describe('Popup surfaces and dismissal', () => {
     }}]});
     const fixture = TestBed.createComponent(PopupComponent);
     const close = vi.fn();
-    fixture.componentInstance.close.subscribe(close);
+    fixture.componentInstance.closeRequested.subscribe(close);
     fixture.componentRef.setInput('model',{closeOnBackdrop:false,showClose:false});
     fixture.detectChanges();
     const host = fixture.nativeElement as HTMLElement;

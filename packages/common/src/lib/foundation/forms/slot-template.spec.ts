@@ -8,6 +8,13 @@ describe('shared slot normalization', () => {
     expect(input.startAt).toBe('2026-10-12T10:00');
     expect(normalizeSlotOverrideDate('not a date')).toBeNull();
   });
+  it('keeps the local calendar day across repeated override saves and rejects impossible dates', () => {
+    const day = normalizeSlotOverrideDate('2028-02-29T00:15');
+    expect(day).toBe('2028-02-29');
+    expect(normalizeSlotOverrideDate(day)).toBe(day);
+    expect(normalizeSlotOverrideDate('2027-02-29')).toBeNull();
+  });
+
   it('uses the latest slot metadata and never recreates a removed slot on save', () => {
     const slots = [{ id: 'B', startAt: '08:00', room: '2' }, { id: 'A', startAt: '09:00', room: '1' }];
     const updated = updateSlotStart(slots, 'A', '10:00')!;

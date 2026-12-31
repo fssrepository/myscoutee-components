@@ -24,7 +24,7 @@ export function updateSlotStart<T extends SlotTemplate>(slots: readonly T[], id:
 }
 
 export function normalizeSlotOverrideDate(value: unknown): string | null {
-  const parsed = UiDateUtils.parseDateOnly(value);
+  const parsed = UiDateUtils.parseDateOnlyLocal(value);
   return parsed ? UiDateUtils.toIsoDate(parsed) : null;
 }
 

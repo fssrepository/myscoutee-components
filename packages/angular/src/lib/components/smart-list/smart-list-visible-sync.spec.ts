@@ -77,6 +77,7 @@ describe('SmartList row keys while Angular reconciles a reordered snapshot', () 
     const second = { id: 'second', value: 1 };
     const component = {
       items: [first, second], config: { trackBy: (_index: number, row: Row) => row.id },
+      groups: [{ startIndex: 0 }], rowByKey: new Map(),
       resolvedListTrackKeys: [] as Array<string | number>,
       resolvedListTrackKeyByObject: new WeakMap<object, string | number>(),
       normalizedConfiguredTrackKey: (_index: number, row: Row) => row.id,
@@ -102,6 +103,7 @@ describe('SmartList converted row matching', () => {
     const converter = { convert: vi.fn(() => nextItem) };
     const component = {
       currentQuery: () => ({}), resolvedConverter: () => converter, converterOptions: () => ({}),
+      patchConvertedRow: Reflect.get(SmartListComponent.prototype, 'patchConvertedRow'),
       convertedItemPredicate: Reflect.get(SmartListComponent.prototype, 'convertedItemPredicate'),
       patchVisibleItem: vi.fn((_predicate: unknown, _patch: unknown) => true), cacheVisibleSourceItem: vi.fn(), emitRefresh: vi.fn()
     };

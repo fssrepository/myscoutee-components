@@ -45,7 +45,7 @@
 
 @defer (when detailModel) {
 @if (detailModel) {
-  <app-popup [model]="detailModel" (close)="detailModel = null">
+  <app-popup [model]="detailModel" (closeRequested)="detailModel = null">
     <div class="rate__criteria" data-guide-field="rating-criteria">
       @for (criterion of criteria; track criterion.id; let index = $index) {
         <div class="rate" [ngStyle]="criterionSliders[index].style">

@@ -41,6 +41,7 @@ describe('SmartListComponent list-page preloading', () => {
     const changed = { id: 'changed', value: 1, createdAt: 3 };
     const component = {
       config: { pollDelta: {} },
+      filterVisibleItems: Reflect.get(SmartListComponent.prototype, 'filterVisibleItems'),
       items: [changed, unchanged, older],
       total: 3,
       hasMore: false,

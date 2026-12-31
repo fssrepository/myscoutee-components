@@ -10,6 +10,7 @@
     [attr.data-guide-item]="item.guideId ?? item.id"
     [class]="item.palette | menuPalette"
     [class.app-menu__button-row-item--active]="row.active"
+    [class.app-menu__button-row-item--surface-tinted]="item.surface === 'tinted'"
     [class.app-menu__button-row-item--open]="row.open"
     [class.app-menu__button-row-item--toggle]="item.kind === 'toggle'"
     [class.app-menu__button-row-item--on-off]="row.onOff"

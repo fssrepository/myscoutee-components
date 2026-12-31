@@ -100,6 +100,12 @@ import type {
   SmartListViewMode
 } from '../../../../../common/src/lib/components/smart-list/smart-list.types';
 
+interface ReverseAppendAnchor {
+  element: HTMLElement;
+  anchorKey: string;
+  offsetTop: number;
+}
+
 @Component({
   selector: 'app-smart-list',
   standalone: true,
@@ -145,7 +151,10 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
   @ViewChild('paginationMenuOutlet')
   private paginationMenuOutlet?: AppMenuOutletComponent<string, unknown>;
 
-  @Input() config: SmartListConfig<T, TFilters> = {};
+  @Input() config: SmartListConfig<T, TFilters> & {
+    /** Optional alternate identity for rows whose track key differs from the server ID. */
+    lookupKey?: (item: T) => string | undefined;
+  } = {};
   /** Read failure supplied by the owning store; replaces empty content without reloading. */
   @Input() emptyError: string | null = null;
   @Input() loadPage: SmartListLoadPage<T, TFilters> | null = null;
@@ -185,6 +194,8 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
   protected horizontalListScrollInProgress = false;
 
   private total = 0;
+  private lookupPositions?: Map<string, number>;
+  private readonly rowByKey = new Map<string, { index: number; groupIndex: number }>();
   private resolvedListTrackKeys: Array<string | number> = [];
   private fallbackTrackKeyByObject = new WeakMap<object, string>();
   private sourceItemByIdentity = new Map<string, unknown>();
@@ -865,7 +876,7 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
   private applyVisibleItems(
     items: readonly T[],
     options: { total?: number; hasMore?: boolean; nextCursor?: string | null },
-    retainedPositions?: readonly number[]
+    retainedPositions?: readonly number[] | number
   ): void {
     this.finiteStepper.setEmptyCursor(false, { notify: false });
     this.clearLoadingAnimation();
@@ -1340,18 +1351,25 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
 
   private prepareRows(selectMode: boolean, imagesEnabled: boolean) {
     const query = this.currentQuery();
+    return this.groups.map(group => group.items.map((item, index) =>
+      this.prepareRow(group, item, index, query, selectMode, imagesEnabled)
+    ));
+  }
+
+  private prepareRow(
+    group: SmartListGroup<T>, item: T, index: number, query: ListQuery<TFilters>,
+    selectMode: boolean, imagesEnabled: boolean
+  ) {
     const detail = this.itemTemplate ? undefined : this.config.detailCard;
-    return this.groups.map(group => group.items.map((item, index) => {
-      const absoluteIndex = group.startIndex + index;
-      const anchor = this.itemAnchorKey(item, absoluteIndex);
-      return {
-        key: anchor ?? index, anchor,
-        detail: detail?.data(item),
-        imageAtEnd: detail?.imagePosition === 'end'
-          || (detail?.imagePosition === 'alternate' && absoluteIndex % 2 === 1),
-        context: this.itemContext(item, index, group.label, query, selectMode, imagesEnabled, absoluteIndex)
-      };
-    }));
+    const absoluteIndex = group.startIndex + index;
+    const anchor = this.itemAnchorKey(item, absoluteIndex);
+    return {
+      key: anchor ?? index, anchor,
+      detail: detail?.data(item),
+      imageAtEnd: detail?.imagePosition === 'end'
+        || (detail?.imagePosition === 'alternate' && absoluteIndex % 2 === 1),
+      context: this.itemContext(item, index, group.label, query, selectMode, imagesEnabled, absoluteIndex)
+    };
   }
 
   private itemContext(
@@ -1477,7 +1495,7 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
     return { items, positions };
   }
 
-  private syncVisibleSources(previousItems: readonly T[], retainedPositions?: readonly number[]): void {
+  private syncVisibleSources(previousItems: readonly T[], retainedPositions?: readonly number[] | number): void {
     const query = this.currentQuery();
     const converted = this.resolvedConverter(query);
     const next = new Map<string, unknown>();
@@ -1489,7 +1507,10 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
         continue;
       }
       // A retained row can change keys when its identity depends on the list position.
-      let oldIndex = retainedPositions?.[index] ?? index;
+      // A single deletion only needs its old offset, even for identical display objects.
+      let oldIndex = typeof retainedPositions === 'number'
+        ? index + Number(index >= retainedPositions)
+        : retainedPositions?.[index] ?? index;
       if (previousItems.length && previousItems[oldIndex] !== item) {
         positions ??= new Map(previousItems.map((row, i) => [row, i]));
         oldIndex = positions.get(item) ?? index;
@@ -1518,14 +1539,15 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
   private cacheVisibleSourceItem(source: unknown, item: T): void {
     const query = this.currentQuery();
     const itemKey = `${smartListItemKeyFromItem(item) ?? ''}`.trim();
-    const index = this.items.findIndex((candidate, candidateIndex) => {
-      if (candidate === item) {
-        return true;
-      }
-      const candidateKey = `${smartListItemKeyFromItem(candidate) ?? ''}`.trim();
-      return (!!itemKey && candidateKey === itemKey)
-        || (!!itemKey && `${this.cacheTrackKey(candidate, candidateIndex, query)}`.trim() === itemKey);
-    });
+    const position = this.rowByKey.get(itemKey);
+    const index = position && this.items[position.index] === item
+      ? position.index
+      : this.items.findIndex((candidate, candidateIndex) => {
+          if (candidate === item) return true;
+          const candidateKey = `${smartListItemKeyFromItem(candidate) ?? ''}`.trim();
+          return (!!itemKey && candidateKey === itemKey)
+            || (!!itemKey && `${this.cacheTrackKey(candidate, candidateIndex, query)}`.trim() === itemKey);
+        });
     if (index < 0) {
       return;
     }
@@ -1535,6 +1557,7 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
   }
 
   private emitRefresh(): void {
+    if (!this.refresh.observed) return;
     this.refresh.emit({
       items: [...this.items],
       sourceItems: this.sourceItemsSnapshot(),
@@ -1745,33 +1768,45 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
     const itemIdentity = (item: T, index: number) => `${cacheable.identity?.(item, index, query) ?? ''}`.trim();
     const upserts = delta.upserts ?? [];
     this.acceptConvertedItems(upserts);
-    const removedIds = new Set(
-      (delta.removedIds ?? []).map(id => `${id}`.trim()).filter(Boolean)
-    );
-    const retained = removedIds.size === 0 ? undefined : this.filterVisibleItems((item, index) =>
-      removedIds.has(itemIdentity(item, index))
-    );
-    let nextItems = retained?.items ?? this.items;
-    let itemsChanged = nextItems !== this.items;
-
-    for (const polledItem of upserts) {
-      const polledIdentity = itemIdentity(polledItem, 0);
-      if (!polledIdentity) {
-        continue;
+    // A single sorted revision can retain its place, including the tie order.
+    if (upserts.length === 1 && !delta.removedIds?.length && this.config.trackBy && this.sortableConfig()) {
+      const item = upserts[0];
+      const id = itemIdentity(item, 0);
+      const position = this.rowByKey.get(id);
+      if (position && itemIdentity(this.items[position.index], position.index) === id
+        && this.visibleInsertionIndex(item) === position.index + 1
+        && this.patchStableRow(position.index, position.groupIndex, this.items[position.index], item)) {
+        if (Number.isFinite(delta.total)) this.total = Math.max(this.items.length, Math.trunc(delta.total));
+        this.hasMore = this.items.length < this.total;
+        this.emitState();
+        this.emitRefresh();
+        this.cdr.markForCheck();
+        this.refreshSurfaceSoon();
+        return true;
       }
-      const currentIndex = nextItems.findIndex((item, index) => itemIdentity(item, index) === polledIdentity);
-      if (nextItems === this.items) {
-        nextItems = [...nextItems];
-      }
-      if (currentIndex >= 0) {
-        nextItems.splice(currentIndex, 1);
-        retained?.positions?.splice(currentIndex, 1);
-      }
-      const position = this.visibleInsertionIndex(polledItem, nextItems);
-      nextItems.splice(position, 0, polledItem);
-      retained?.positions?.splice(position, 0, position);
-      itemsChanged = true;
     }
+
+    // Compact all removals and replacements together, preserving converter source positions.
+    const displaced = new Set((delta.removedIds ?? []).map(id => id.trim()).filter(Boolean));
+    const replacements = new Map<string, T>();
+    upserts.forEach(item => {
+      const id = itemIdentity(item, 0);
+      if (!id) return;
+      displaced.add(id);
+      // The final update wins, including its position among equal sort keys.
+      replacements.delete(id);
+      replacements.set(id, item);
+    });
+    const retained = displaced.size === 0 ? undefined : this.filterVisibleItems((item, index) =>
+      displaced.has(itemIdentity(item, index))
+    );
+    const nextItems = retained?.items ?? this.items;
+    const itemsChanged = nextItems !== this.items;
+    replacements.forEach(item => {
+      const position = this.visibleInsertionIndex(item, nextItems);
+      nextItems.splice(position, 0, item);
+      retained?.positions?.splice(position, 0, position);
+    });
 
     const nextTotal = Number.isFinite(delta.total)
       ? Math.max(nextItems.length, Math.trunc(Number(delta.total)))
@@ -2301,11 +2336,8 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
     };
   }
 
-  private captureReverseAppendAnchorContext(): {
-    anchorKey: string;
-    offsetTop: number;
-  } | null {
-    if (!this.isReversedListFlow() || this.listMergeStrategy() !== 'append') {
+  private captureReverseAppendAnchorContext(): ReverseAppendAnchor | null {
+    if (!this.isReversedListFlow() || this.listMergeStrategy() !== 'append' || !this.config.trackBy) {
       return null;
     }
     const scrollElement = this.scrollHostRef?.nativeElement;
@@ -2316,27 +2348,42 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
     const visibleTop = threadRect.top + this.listTopInset(scrollElement, {
       includeStickyGroupMarker: false
     });
-    const anchorElement = this.topVisibleItemShell(scrollElement, visibleTop);
+    const anchorElement = this.topVisibleItemShell(scrollElement, visibleTop, threadRect.top);
     const anchorKey = anchorElement?.dataset['smartListAnchor']?.trim() ?? '';
     if (!anchorElement || !anchorKey) {
       return null;
     }
     return {
-      anchorKey,
+      element: anchorElement, anchorKey,
       offsetTop: anchorElement.getBoundingClientRect().top - visibleTop
     };
   }
 
-  private topVisibleItemShell(
-    scrollElement: HTMLDivElement,
-    visibleTop = scrollElement.getBoundingClientRect().top + this.listTopInset(scrollElement)
-  ): HTMLElement | null {
-    const itemShells = this.ownedListElements<HTMLElement>(scrollElement, '.smart-list__item-shell[data-smart-list-anchor]')
-      .sort((first, second) => first.getBoundingClientRect().top - second.getBoundingClientRect().top);
-    return itemShells.find(element => element.getBoundingClientRect().bottom > visibleTop + 1)
-      ?? itemShells.find(element => element.getBoundingClientRect().top >= visibleTop - 1)
-      ?? itemShells.find(element => element.getBoundingClientRect().bottom > scrollElement.getBoundingClientRect().top + 1)
-      ?? null;
+  private topVisibleItemShell(scrollElement: HTMLDivElement, visibleTop: number, portTop: number): HTMLElement | null {
+    // Reversed thread rows are direct children ordered from bottom to top.
+    // Skip sticky date markers and spacers without measuring them or nested lists.
+    const children = scrollElement.children;
+    const lastMatching = (edge: 'top' | 'bottom', threshold: number): HTMLElement | null => {
+      let low = 0;
+      let high = children.length;
+      let match: HTMLElement | null = null;
+      while (low < high) {
+        const middle = (low + high) >>> 1;
+        let index = middle;
+        while (index < high && !children[index].hasAttribute('data-smart-list-anchor')) index++;
+        const rect = index < high ? children[index].getBoundingClientRect() : null;
+        if (rect && (edge === 'top' ? rect.top >= threshold : rect.bottom > threshold)) {
+          match = children[index] as HTMLElement;
+          low = index + 1;
+        } else {
+          high = middle;
+        }
+      }
+      return match;
+    };
+    return lastMatching('bottom', visibleTop + 1)
+      ?? lastMatching('top', visibleTop - 1)
+      ?? lastMatching('bottom', portTop + 1);
   }
 
   private schedulePostListLoadAdjustments(applyInitialAnchor: boolean): void {
@@ -2364,10 +2411,7 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
   }
 
   private scheduleReverseAppendAnchorRestore(
-    restoreContext: {
-      anchorKey: string;
-      offsetTop: number;
-    }
+    restoreContext: ReverseAppendAnchor
   ): void {
     const run = () => {
       const scrollElement = this.scrollHostRef?.nativeElement;
@@ -2383,19 +2427,22 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
 
   private applyReverseAppendAnchorRestore(
     scrollElement: HTMLDivElement,
-    restoreContext: {
-      anchorKey: string;
-      offsetTop: number;
-    }
+    restoreContext: ReverseAppendAnchor
   ): void {
     const threadRect = scrollElement.getBoundingClientRect();
     const visibleTop = threadRect.top + this.listTopInset(scrollElement, {
       includeStickyGroupMarker: false
     });
-    const anchorElement = this.ownedListElements<HTMLElement>(scrollElement, '.smart-list__item-shell[data-smart-list-anchor]')
-      .find(element => element.dataset['smartListAnchor'] === restoreContext.anchorKey);
-    if (!anchorElement) {
-      return;
+    const { element, anchorKey } = restoreContext;
+    let anchorElement = element;
+    if (element.parentElement !== scrollElement || element.dataset['smartListAnchor'] !== anchorKey) {
+      const position = this.rowByKey.get(anchorKey);
+      if (!position) return;
+      const replacement = scrollElement.querySelector<HTMLElement>(
+        `:scope > .smart-list__item-shell[data-smart-list-index="${position.index}"]`
+      );
+      if (!replacement || replacement.dataset['smartListAnchor'] !== anchorKey) return;
+      anchorElement = replacement;
     }
     const currentOffsetTop = anchorElement.getBoundingClientRect().top - visibleTop;
     const offsetDelta = currentOffsetTop - restoreContext.offsetTop;
@@ -2524,8 +2571,16 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
       seen.add(rawKey);
     }
 
+    let groupIndex = 0;
     this.resolvedListTrackKeys = rawKeys.map((rawKey, index) => {
+      if (this.groups[groupIndex + 1]?.startIndex === index) groupIndex++;
+      if (rawKey && !repeated.has(rawKey)) this.rowByKey.set(rawKey, { index, groupIndex });
       const item = this.items[index];
+      const lookup = this.config.lookupKey?.(item);
+      if (lookup) {
+        const positions = this.lookupPositions ??= new Map();
+        if (!positions.has(lookup)) positions.set(lookup, index);
+      }
       if (!rawKey) {
         const resolvedFallback = this.fallbackResolvedTrackKey(index, item);
         this.rememberResolvedListTrackKey(item, resolvedFallback);
@@ -2752,6 +2807,8 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
   }
 
   private syncGroups(): void {
+    this.rowByKey.clear();
+    this.lookupPositions?.clear();
     this.invalidateRenderedRows();
     if (this.currentViewMode !== 'list' || !this.items.length) {
       this.resolvedListTrackKeys = [];
@@ -2760,8 +2817,6 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
       return;
     }
 
-    this.rebuildResolvedListTrackKeys();
-
     const groupBy = this.config.groupBy;
     if (groupBy) {
       const query = this.currentQuery();
@@ -2769,6 +2824,7 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
     } else {
       this.groups = groupSmartListItems(this.items, null);
     }
+    this.rebuildResolvedListTrackKeys();
     if (!this.groups.length || !this.shouldShowStickyHeader()) {
       this.stickyLabel = this.resolveEmptyStickyLabel();
     } else if (groupBy && (!this.stickyLabel || this.stickyLabel === this.resolveEmptyStickyLabel())) {
@@ -4255,6 +4311,27 @@ private updateListSnapNearEndSuppression(scrollElement?: HTMLDivElement | null):
     this.cdr.markForCheck();
   }
 
+  /** Only unambiguous configured track keys address a row in the active list. */
+  public visibleItemByKey(key: string | number): T | undefined {
+    const position = this.rowByKey.get(String(key).trim());
+    return this.currentViewMode === 'list' && position ? this.items[position.index] : undefined;
+  }
+
+  /** Match the first visible row for an alternate identity, in list order. */
+  public visibleItemByLookupKey(key: string): T | undefined {
+    const index = this.lookupPositions?.get(key);
+    return index === undefined ? undefined : this.items[index];
+  }
+
+  public patchVisibleItemByKey(
+    key: string | number,
+    patch: Partial<T> | ((item: T, index: number) => T)
+  ): boolean {
+    const position = this.rowByKey.get(String(key).trim());
+    return this.currentViewMode === 'list' && !!position
+      && this.patchItemAt(position.index, patch, position.groupIndex);
+  }
+
   public patchVisibleItem(
     predicate: (item: T, index: number) => boolean,
     patch: Partial<T> | ((item: T, index: number) => T)
@@ -4263,9 +4340,13 @@ private updateListSnapNearEndSuppression(scrollElement?: HTMLDivElement | null):
       return false;
     }
     const index = this.items.findIndex((item, itemIndex) => predicate(item, itemIndex));
-    if (index < 0) {
-      return false;
-    }
+    return index >= 0 && this.patchItemAt(index, patch);
+  }
+
+  private patchItemAt(
+    index: number, patch: Partial<T> | ((item: T, index: number) => T),
+    groupIndex?: number, converted?: { source: unknown }
+  ): boolean {
     const currentItem = this.items[index];
     if (currentItem === undefined) {
       return false;
@@ -4279,16 +4360,64 @@ private updateListSnapNearEndSuppression(scrollElement?: HTMLDivElement | null):
     if (nextItem === currentItem) {
       return false;
     }
-    const previousItems = this.items;
-    const nextItems = [...previousItems];
-    nextItems[index] = nextItem;
-    this.items = this.orderSortableItems(nextItems);
-    this.syncVisibleSources(previousItems);
-    this.syncGroups();
-    this.finiteStepper.syncBounds();
+    if (groupIndex === undefined || !this.patchStableRow(index, groupIndex, currentItem, nextItem, converted)) {
+      const previousItems = this.items;
+      const nextItems = previousItems.slice();
+      nextItems[index] = nextItem;
+      this.items = this.orderSortableItems(nextItems);
+      this.syncVisibleSources(previousItems);
+      this.syncGroups();
+      if (converted) this.cacheVisibleSourceItem(converted.source, nextItem);
+      this.finiteStepper.syncBounds();
+    }
     this.emitState();
     this.cdr.markForCheck();
     this.refreshSurfaceSoon();
+    return true;
+  }
+
+  private patchStableRow(
+    index: number, groupIndex: number, current: T, next: T, converted?: { source: unknown }
+  ): boolean {
+    const group = this.groups[groupIndex];
+    const query = this.currentQuery();
+    const key = this.resolvedListTrackKeys[index];
+    if ((this.sortableConfig() && compareSmartListLocalSortKeys(
+        this.localSortKeyForItem(current, query, index), this.localSortKeyForItem(next, query, index)
+      ) !== 0)
+      || this.normalizedConfiguredTrackKey(index, next) !== key
+      || this.config.lookupKey?.(current) !== this.config.lookupKey?.(next)
+      || (this.config.groupBy && this.config.groupBy(next, query) !== group.label)) {
+      return false;
+    }
+    const identity = this.cacheTrackKey(next, index, query);
+    if (identity !== this.cacheTrackKey(current, index, query)) return false;
+
+    const offset = index - group.startIndex;
+    const items = this.items.slice();
+    items[index] = next;
+    this.items = items;
+    const stack = this.renderedStack;
+    if (stack && stack.current.$implicit !== current && stack.next?.$implicit !== current && stack.third?.$implicit !== current) {
+      this.renderedStack = { ...stack, items };
+    }
+    // A display-only edit must retain the DTO supplied by the converter.
+    if (converted || !this.resolvedConverter(query)) {
+      this.sourceItemByIdentity.set(String(identity), converted ? converted.source : next);
+    }
+    this.rememberResolvedListTrackKey(next, key);
+    const groupItems = this.groups.length === 1 ? items : group.items.slice();
+    if (groupItems !== items) groupItems[offset] = next;
+    this.groups = this.groups.slice();
+    const updated = { ...group, items: groupItems };
+    this.groups[groupIndex] = updated;
+    const rendered = this.renderedGroups;
+    if (rendered) {
+      const rows = rendered.rows.slice();
+      rows[groupIndex] = rows[groupIndex].slice();
+      rows[groupIndex][offset] = this.prepareRow(updated, next, offset, query, rendered.selectMode, rendered.imagesEnabled);
+      this.renderedGroups = { ...rendered, groups: this.groups, rows };
+    }
     return true;
   }
 
@@ -4303,6 +4432,24 @@ private updateListSnapNearEndSuppression(scrollElement?: HTMLDivElement | null):
       : null);
   }
 
+  private patchConvertedRow(
+    source: unknown, next: T, query: ListQuery<TFilters>, predicate?: (item: T, index: number) => boolean
+  ): boolean {
+    // Only the default cache identity is guaranteed to match a unique track key.
+    if (!predicate && !this.cacheableConfig()?.identity) {
+      const key = smartListItemKeyFromItem(next);
+      const position = key == null ? undefined : this.rowByKey.get(String(key).trim());
+      if (position) {
+        return this.patchItemAt(position.index, () => next, position.groupIndex, { source });
+      }
+      if (this.rowByKey.size === this.items.length) return false;
+    }
+    const match = this.convertedItemPredicate(next, query, predicate);
+    if (!match || !this.patchVisibleItem(match, () => next)) return false;
+    this.cacheVisibleSourceItem(source, next);
+    return true;
+  }
+
   public patchConvertedVisibleItem<TSource>(
     source: TSource,
     options: {
@@ -4315,14 +4462,7 @@ private updateListSnapNearEndSuppression(scrollElement?: HTMLDivElement | null):
       return false;
     }
     const nextItem = converter.convert(source, this.converterOptions(query));
-    const predicate = this.convertedItemPredicate(nextItem, query, options.predicate);
-    if (!predicate) {
-      return false;
-    }
-    if (!this.patchVisibleItem(predicate, () => nextItem)) {
-      return false;
-    }
-    this.cacheVisibleSourceItem(source, nextItem);
+    if (!this.patchConvertedRow(source, nextItem, query, options.predicate)) return false;
     this.emitRefresh();
     return true;
   }
@@ -4341,9 +4481,7 @@ private updateListSnapNearEndSuppression(scrollElement?: HTMLDivElement | null):
       return false;
     }
     const nextItem = converter.convert(source, this.converterOptions(query));
-    const predicate = this.convertedItemPredicate(nextItem, query, options.predicate);
-    if (predicate && this.patchVisibleItem(predicate, () => nextItem)) {
-      this.cacheVisibleSourceItem(source, nextItem);
+    if (this.patchConvertedRow(source, nextItem, query, options.predicate)) {
       this.emitRefresh();
       return true;
     }
@@ -4381,6 +4519,15 @@ private updateListSnapNearEndSuppression(scrollElement?: HTMLDivElement | null):
     options: { totalDelta?: number } = {}
   ): boolean {
     const normalizedIdentity = `${identity}`.trim();
+    const position = this.rowByKey.get(normalizedIdentity);
+    if (!position && this.rowByKey.size === this.items.length && !this.cacheableConfig()?.identity) return false;
+    if (this.currentViewMode === 'list' && position && !this.cacheableConfig()?.identity) {
+      const items = this.items.slice();
+      items.splice(position.index, 1);
+      this.applyVisibleItems(items, { total: this.total + (options.totalDelta ?? -1) }, position.index);
+      this.emitRefresh();
+      return true;
+    }
     const query = this.currentQuery();
     return this.removeVisibleItems(
       (item, index) => `${this.cacheTrackKey(item, index, query)}`.trim() === normalizedIdentity,
@@ -4400,7 +4547,10 @@ private updateListSnapNearEndSuppression(scrollElement?: HTMLDivElement | null):
     }
     const query = this.currentQuery();
     const identity = `${this.cacheTrackKey(item, this.items.length, query)}`.trim();
-    if (this.items.some((currentItem, index) => `${this.cacheTrackKey(currentItem, index, query)}`.trim() === identity)) {
+    const exists = this.rowByKey.size === this.items.length && !this.cacheableConfig()?.identity
+      ? this.rowByKey.has(identity)
+      : this.items.some((currentItem, index) => `${this.cacheTrackKey(currentItem, index, query)}`.trim() === identity);
+    if (exists) {
       return false;
     }
     const insertionIndex = this.visibleInsertionIndex(item);
@@ -4430,13 +4580,17 @@ private updateListSnapNearEndSuppression(scrollElement?: HTMLDivElement | null):
     }
     const query = this.currentQuery();
     const itemSortKey = this.localSortKeyForItem(item, query, items.length);
-    const index = items.findIndex((currentItem, currentIndex) =>
-      compareSmartListLocalSortKeys(
-        itemSortKey,
-        this.localSortKeyForItem(currentItem, query, currentIndex)
-      ) < 0
-    );
-    return index >= 0 ? index : items.length;
+    // Upper bound keeps previously loaded rows ahead of equal keys.
+    let low = 0;
+    let high = items.length;
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      if (compareSmartListLocalSortKeys(
+        itemSortKey, this.localSortKeyForItem(items[middle], query, middle)
+      ) < 0) high = middle;
+      else low = middle + 1;
+    }
+    return low;
   }
 
   private visibleGroupAlreadyLoaded(item: T): boolean {

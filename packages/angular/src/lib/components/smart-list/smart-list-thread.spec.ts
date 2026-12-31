@@ -277,6 +277,29 @@ describe('SmartList message history', () => {
     expect(spacer()).toBeNull();
   });
 
+  it('locates the reverse anchor among 300 rows with date markers in at most nine layout reads', () => {
+    const { list } = thread({ listFlow: 'reverse' });
+    const port = document.createElement('div');
+    let reads = 0;
+    const rows = Array.from({ length: 300 }, (_, index) => {
+      const row = document.createElement('div');
+      row.dataset['smartListAnchor'] = String(index);
+      row.getBoundingClientRect = () => {
+        reads++;
+        return new DOMRect(0, 14950 - index * 100, 300, 100);
+      };
+      port.append(row);
+      if (index % 10 === 9) port.append(document.createElement('div'));
+      return row;
+    });
+    expect(list['topVisibleItemShell'](port, 0, 0)).toBe(rows[150]);
+    expect(reads).toBeLessThanOrEqual(9);
+    expect(list['topVisibleItemShell'](port, 15051, 0)).toBe(rows[150]);
+    expect(list['topVisibleItemShell'](port, 15051, 15051)).toBeNull();
+    rows[0].getBoundingClientRect = () => new DOMRect(0, 15050, 300, 0);
+    expect(list['topVisibleItemShell'](port, 15051, 0)).toBe(rows[0]);
+  });
+
   it('keeps the visible row as a reversed chat appends history and layout changes during the read', async () => {
     const { renderPage, scroll, port, tick, items, load, list } = thread({
       listFlow: 'reverse', loadTriggerEdge: 'end', mergeStrategy: 'append', showStickyHeader: false
@@ -321,6 +344,28 @@ describe('SmartList message history', () => {
     expect(list.itemsSnapshot()).toEqual(messages.slice(0, 8));
     expect(items()[1].textContent).toContain('m1');
     expect(items()[1].getBoundingClientRect().top).toBe(top);
+  });
+
+  it('uses the keyed position after a reverse anchor is remounted and ignores an unrelated replacement', async () => {
+    const { port, list, items, renderPage, tick } = thread({
+      listFlow: 'reverse', loadTriggerEdge: 'end', showStickyHeader: false
+    });
+    await renderPage(messages.slice(0, 6), 'older');
+    await tick(100);
+    const anchor = list['captureReverseAppendAnchorContext']()!;
+    const node = items()[1];
+    const replacement = node.cloneNode(true) as HTMLElement;
+    node.remove();
+    list['applyReverseAppendAnchorRestore'](port, anchor);
+    expect(port.scrollTop).toBe(0);
+    replacement.dataset['smartListAnchor'] = 'another';
+    replacement.getBoundingClientRect = () => new DOMRect(0, -30, 300, 100);
+    port.append(replacement);
+    list['applyReverseAppendAnchorRestore'](port, anchor);
+    expect(port.scrollTop).toBe(0);
+    replacement.dataset['smartListAnchor'] = anchor.anchorKey;
+    list['applyReverseAppendAnchorRestore'](port, anchor);
+    expect(port.scrollTop).toBe(-30);
   });
 
   it('ignores a removed reverse anchor when a live deletion lands before layout settles', async () => {

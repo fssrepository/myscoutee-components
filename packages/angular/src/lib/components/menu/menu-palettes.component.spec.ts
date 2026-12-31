@@ -66,4 +66,26 @@ describe('shared menu palette styles', () => {
       menu.destroy();
     }
   });
+
+  it('uses a light counter on ink rows without replacing alert or success colours', () => {
+    const menu = TestBed.createComponent(AppMenuComponent);
+    const item = { label: 'Count', palette: 'ink', surface: 'tinted', counter: 4 };
+    menu.componentRef.setInput('kind', 'select');
+    menu.componentRef.setInput('items', [
+      { ...item, id: 'plain' },
+      { ...item, id: 'alert', counterTone: 'alert' },
+      { ...item, id: 'success', counterTone: 'success' },
+      { ...item, id: 'light', palette: 'neutral' }
+    ]);
+    menu.componentRef.setInput('open', true);
+    menu.detectChanges();
+    const counter = (id: string) => getComputedStyle(menu.nativeElement.querySelector(
+      `[data-guide-item="${id}"] .app-menu__counter`
+    ));
+    expect(counter('plain').backgroundColor).toBe('rgb(255, 255, 255)');
+    expect(counter('plain').color).toBe('rgb(23, 26, 33)');
+    expect(counter('alert').color).toBe('rgb(255, 255, 255)');
+    expect(counter('success').color).toBe('rgb(255, 255, 255)');
+    expect(counter('light').color).toBe('rgb(49, 93, 148)');
+  });
 });

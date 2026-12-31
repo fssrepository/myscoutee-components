@@ -654,7 +654,7 @@ export class TourDialogComponent implements OnInit, OnDestroy {
 
   private menuTrigger(menuId: string, root: HTMLElement, itemId: string | null = null): HTMLButtonElement | null {
     this.indexFields(root);
-    const candidates = [...root.querySelectorAll<HTMLElement>(`[data-guide-control="${menuId}"]`)]
+    const candidates = [...root.querySelectorAll<HTMLElement>(`[data-guide-control="${menuId}"], [data-guide-field="${menuId}:trigger"]`)]
       .map(control => control.querySelector<HTMLButtonElement>('.app-menu__trigger'));
     candidates.push(...(this.fieldElements.get(menuId) ?? [])
       .filter((element): element is HTMLButtonElement => element instanceof HTMLButtonElement));
