@@ -1,7 +1,25 @@
-import { appMenuAlignment, appMenuAncestorBounds, appMenuListHeight, appMenuListWidth, appMenuOpensUp, appMenuViewport } from './menu-layout';
+import { appMenuPanelBounds, appMenuAlignment, appMenuAncestorBounds, appMenuListHeight, appMenuListWidth, appMenuOpensUp, appMenuViewport } from './menu-layout';
 
 describe('shared menu ancestor bounds', () => {
   afterEach(() => document.body.replaceChildren());
+
+  it('keeps vertical space when the nearest menu boundary is a scroll area or clips overflowing content', () => {
+    const parent = document.createElement('div'), trigger = document.createElement('button');
+    document.body.append(parent);
+    parent.append(trigger);
+    parent.getBoundingClientRect = () => new DOMRect(40, 100, 300, 80);
+    const viewport = { left: 0, top: 0, right: 400, bottom: 800 };
+    const bounded = { ...viewport, left: 40, right: 340 };
+    parent.style.overflow = 'hidden';
+    expect(appMenuPanelBounds(trigger, viewport)).toEqual(viewport);
+    Object.defineProperty(parent, 'scrollWidth', { value: 500 });
+    expect(appMenuPanelBounds(trigger, viewport)).toEqual(bounded);
+    parent.style.overflow = 'auto';
+    expect(appMenuPanelBounds(trigger, viewport)).toEqual(bounded);
+    parent.style.overflow = 'visible';
+    parent.className = 'scroll-area';
+    expect(appMenuPanelBounds(trigger, viewport)).toEqual(bounded);
+  });
 
   it('uses the nearest accepted ancestor and intersects it with the viewport', () => {
     const outer = document.createElement('div'), inner = document.createElement('div');

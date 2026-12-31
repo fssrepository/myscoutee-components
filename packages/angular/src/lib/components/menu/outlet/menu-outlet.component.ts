@@ -1,5 +1,5 @@
 import {
-  APP_MENU_MARGIN_PX, appMenuMobileLayout, appMenuAlignment, appMenuAncestorBounds,
+  APP_MENU_MARGIN_PX, appMenuMobileLayout, appMenuAlignment, appMenuPanelBounds,
   appMenuListHeight, appMenuListWidth, appMenuOpensUp, appMenuViewport, type AppMenuBounds
 } from '../../../../../../common/src/lib/components/menu/menu-layout';
 import { appMenuResolveLiveValue } from '../../../../../../common/src/lib/components/menu/menu-summary';
@@ -193,31 +193,7 @@ export class AppMenuOutletComponent<TId extends string = string, TContext = unkn
       return viewport;
     }
     const triggerElement = menu.triggerElement ?? this.hostRef.nativeElement;
-    // Shared menus render outside the list scroller. A popup constrains their
-    // horizontal placement; vertical placement can use the visible screen.
-    const popup = triggerElement.closest('.ui-popup__panel');
-    if (popup) {
-      const rect = popup.getBoundingClientRect();
-      return { ...viewport, left: Math.max(viewport.left, rect.left), right: Math.min(viewport.right, rect.right) };
-    }
-    const { left, right } = appMenuAncestorBounds(triggerElement.parentElement, viewport,
-      (element, style) => this.isMenuLayoutBoundary(element, style));
-    return { ...viewport, left, right };
-  }
-
-  private isMenuLayoutBoundary(element: HTMLElement, style: CSSStyleDeclaration): boolean {
-    const overflow = `${style.overflow} ${style.overflowX} ${style.overflowY}`;
-    if (/(auto|scroll)/.test(overflow)) {
-      return true;
-    }
-    const className = element.className.toString();
-    if (/(popup-body|scroll-area|popup-panel|app-popup-panel)/.test(className)) {
-      return true;
-    }
-    if (/(hidden|clip)/.test(overflow)) {
-      return element.scrollHeight > element.clientHeight || element.scrollWidth > element.clientWidth;
-    }
-    return false;
+    return appMenuPanelBounds(triggerElement, viewport);
   }
 
   private estimatedPanelHeight(

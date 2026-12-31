@@ -89,6 +89,33 @@ export function SmartListEmptyState({
   );
 }
 
+function threadTop(port: HTMLElement) {
+  const sticky = port.querySelector<HTMLElement>(':scope > .smart-list__sticky');
+  const padding = Number.parseFloat(getComputedStyle(port).scrollPaddingTop) || 0;
+  return port.getBoundingClientRect().top + Math.max(padding, sticky?.offsetHeight ?? 0);
+}
+
+// A reversed thread lays out its direct children from bottom to top. Date
+// markers are siblings of the rows and must never become the scroll anchor.
+function captureThreadRow(port: HTMLElement) {
+  const top = threadTop(port);
+  const children = port.children;
+  let low = 0, high = children.length;
+  let anchor;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    let index = middle;
+    while (index < high && !children[index].hasAttribute('data-smart-list-anchor')) index++;
+    const row = children[index] as HTMLElement;
+    if (index < high && row.getBoundingClientRect().bottom > top + 1) {
+      anchor = row;
+      low = index + 1;
+    } else high = middle;
+  }
+  if (!anchor) return;
+  return { element: anchor, key: anchor.dataset.smartListAnchor!, offset: anchor.getBoundingClientRect().top - top };
+}
+
 export function SmartList<T, F extends object = object>(props: SmartListProps<T, F>) {
   const { config = {}, query: input, items, loadPage, renderItem, presentation = 'list' } = props;
   const t = useI18n();
@@ -165,6 +192,9 @@ export function SmartList<T, F extends object = object>(props: SmartListProps<T,
     );
   }, [cache, key, radius]);
   const store = pages.get(key)!;
+  const data = useSyncExternalStore(store.subscribe, store.current);
+  const positions = useMemo(() => store.indexFor(config), [store, data.items, config.trackBy, config.cacheable, config.lookupKey]);
+  const rowKeys = positions.anchors;
   function preload(direction: -1 | 1) {
     if (!adapter || !anchor || !loadPage) return;
     const target = adapter.queryForAnchor(base, shifted(anchor, direction), pageConfig);
@@ -178,23 +208,23 @@ export function SmartList<T, F extends object = object>(props: SmartListProps<T,
       }
     }
     for (const [id, page] of pages) {
-      page.config = config;
+      page.configure(config, page === store ? positions : undefined);
       cache.set(id, page);
     }
-  }, [cache, pages, config]);
+  }, [cache, pages, config, store, positions]);
   useEffect(
     () => () => {
       for (const page of cache.values()) page.cancel();
     },
     [cache]
   );
-  const data = useSyncExternalStore(store.subscribe, store.current);
   const { loading, error, total, hasMore } = data;
   const [progress, setProgress] = useState(0);
   const [delayed, setDelayed] = useState(false);
   const busy = loading && (!config.loadingDelayMs || delayed);
   const [overdue, setOverdue] = useState(false);
-  const [selected, setSelected] = useState(0);
+  const [selected, setSelected] = useState<number | null>(null);
+  const threadAnchor = useRef<ReturnType<typeof captureThreadRow>>(undefined);
   const scrollAnchor = useRef<{ height: number; top: number } | null>(null);
   useImperativeHandle(props.ref, () => store, [store]);
   useLayoutEffect(() => {
@@ -202,7 +232,7 @@ export function SmartList<T, F extends object = object>(props: SmartListProps<T,
   }, [store, items]);
   useEffect(() => {
     setProgress(0);
-    setSelected(0);
+    setSelected(null);
     if (loadPage) store.ensureLoaded();
   }, [store]);
   const interval = resolve(config.pollIntervalMs, query) ?? 0;
@@ -230,22 +260,6 @@ export function SmartList<T, F extends object = object>(props: SmartListProps<T,
     },
     [data.items, config.groupBy, key]
   );
-  // The host may keep a record in the cache while replacing its rendered editor.
-  const rowKeys = useMemo(() => {
-    const track = config.trackBy;
-    if (!track) return data.items.map((item, index) => store.id(item, index));
-    const keys = data.items.map((item, index) => String(track(index, item) ?? '').trim());
-    const seen = new Set<string>();
-    const repeated = new Set<string>();
-    for (const id of keys) {
-      if (seen.has(id)) repeated.add(id);
-      seen.add(id);
-    }
-    return keys.map((id, index) => {
-      if (id && !repeated.has(id)) return id;
-      return `${id}::${store.id(data.items[index], index)}:${index}`;
-    });
-  }, [store, data.items, config.trackBy, config.cacheable]);
   const horizontal = resolve(config.orientation, query) === 'horizontal';
   const reversed = resolve(config.listFlow, query) === 'reverse';
   const fullscreen = presentation === 'fullscreen';
@@ -261,7 +275,11 @@ export function SmartList<T, F extends object = object>(props: SmartListProps<T,
     [store]
   );
   if (!fullscreen) stepper.setEmptyCursor(false, { notify: false });
-  stepper.setIndex(selected, { notify: false });
+  const initialIndex = config.pagination?.initialIndex;
+  const startAtItem = selected === null && horizontal && !adapter && data.items.length > 0
+    && initialIndex != null && Number.isFinite(initialIndex);
+  // The server total can exceed the first loaded page.
+  stepper.setIndex(startAtItem ? Math.min(initialIndex, data.items.length - 1) : selected ?? 0, { notify: false });
   const cursor = stepper.state();
   const completed = stepper.canUseEmptyCursor();
   const pagination = config.pagination;
@@ -403,6 +421,14 @@ export function SmartList<T, F extends object = object>(props: SmartListProps<T,
     </span>
   );
 
+  useLayoutEffect(() => {
+    const port = host.current;
+    if (!port || !reversed || !config.trackBy || config.loadTriggerEdge === 'start') return;
+    // Capture at page completion so scrolling during a slow read is respected.
+    store.beforeAppend = () => { threadAnchor.current = captureThreadRow(port); };
+    return () => { store.beforeAppend = undefined; };
+  }, [store, reversed, config.trackBy, config.loadTriggerEdge]);
+
   function measure(node: HTMLDivElement, allowLoad: boolean) {
     const range = horizontal ? node.scrollWidth - node.clientWidth : node.scrollHeight - node.clientHeight;
     const position = horizontal ? Math.abs(node.scrollLeft) : Math.abs(node.scrollTop);
@@ -421,7 +447,30 @@ export function SmartList<T, F extends object = object>(props: SmartListProps<T,
     const cancelReveal = () => {
       if (frame !== undefined) cancelAnimationFrame(frame);
     };
-    if (scrollAnchor.current) {
+    const thread = threadAnchor.current;
+    threadAnchor.current = undefined;
+    if (thread) {
+      const restore = () => {
+        let row: HTMLElement | null = thread.element;
+        if (row.parentElement !== node || row.dataset.smartListAnchor !== thread.key) {
+          const index = positions.byKey.get(thread.key);
+          row = node.querySelector<HTMLElement>(`:scope > [data-smart-list-index="${index}"]`);
+          if (row?.dataset.smartListAnchor !== thread.key) return;
+        }
+        const delta = row.getBoundingClientRect().top - threadTop(node) - thread.offset;
+        if (Math.abs(delta) > 0.5) node.scrollTop += delta;
+        measure(node, false);
+      };
+      if (typeof requestAnimationFrame === 'function') {
+        frame = requestAnimationFrame(() => { frame = requestAnimationFrame(restore); });
+      } else restore();
+    } else if (startAtItem) {
+      setSelected(cursor.index);
+      if (!fullscreen) {
+        node.querySelector('[data-smart-list-index="' + cursor.index + '"]')
+          ?.scrollIntoView?.({ block: 'nearest', inline: 'start', behavior: 'instant' });
+      }
+    } else if (scrollAnchor.current) {
       const anchor = scrollAnchor.current;
       scrollAnchor.current = null;
       const reveal = Math.max(0, Number(config.prependRevealPx) || 0);

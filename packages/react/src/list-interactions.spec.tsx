@@ -597,3 +597,50 @@ it('does not repeat a fixed first heading, even when a custom marker is requeste
   expect(element('.smart-list__group-marker').textContent).toBe('Today');
   expect(showGroupMarker).toHaveBeenCalledWith(expect.objectContaining({ groupIndex: 0, scrollable: true }));
 });
+
+it.each(['retained','remounted','unrelated','missing','unchanged','hidden'])(
+  'anchors a reversed history read to the last visible message (%s)', async mode => {
+    const data = Array.from({length:302}, (_,i) => ({id:String(i)}));
+    let finish!: () => void;
+    const load = ({page}:ListQuery) => page
+      ? new Promise<{items:Row[],total:number}>(resolve => { finish = () => resolve({items:data.slice(300),total:302}); })
+      : {items:data.slice(0,300),total:302,nextCursor:'older'};
+    await act(async () => root.render(<SmartList loadPage={load} renderItem={row}
+      config={{pageSize:300, initialPageSize:300, mobilePageSizeCap:null, listFlow:'reverse', listLayout:'thread',
+        trackBy:(_,row) => row.id, loadTriggerEdge:'end', mergeStrategy:'append', showStickyHeader:false,
+        showFirstGroupMarker:true, groupBy:row => String(Math.floor(Number(row.id)/10))}}/>));
+    const port = element('.smart-list--thread');
+    Object.defineProperties(port,{clientHeight:{value:200},scrollHeight:{value:30200}});
+    const frames: FrameRequestCallback[]=[];
+    vi.stubGlobal('requestAnimationFrame',mode === 'unchanged' ? undefined : (fn:FrameRequestCallback) => frames.push(fn));
+    vi.stubGlobal('cancelAnimationFrame',vi.fn());
+    const measure = vi.fn((index:number) => new DOMRect(0,
+      mode === 'hidden' ? -200 : 100 - index*100 - port.scrollTop, 300,100));
+    port.querySelectorAll<HTMLElement>('[data-smart-list-index]').forEach((item,index) => {
+      item.getBoundingClientRect = () => measure(index);
+    });
+    port.scrollTop = -29950;
+    await act(async () => {port.dispatchEvent(new Event('scroll'));});
+    port.scrollTop = -29765;
+    await act(async () => { finish(); });
+    expect(measure.mock.calls.length).toBeLessThanOrEqual(11);
+    if (mode === 'unchanged' || mode === 'hidden') {
+      expect(frames).toHaveLength(0);
+      expect(port.scrollTop).toBe(-29765);
+      return;
+    }
+    const anchor = element('[data-smart-list-index="299"]');
+    const before = anchor.getBoundingClientRect().top;
+    const current = mode === 'retained' ? anchor : anchor.cloneNode(true) as HTMLElement;
+    if (current !== anchor) anchor.replaceWith(current);
+    if (mode === 'unrelated') current.dataset.smartListAnchor = 'different';
+    if (mode === 'missing') current.remove();
+    current.getBoundingClientRect = () => new DOMRect(0, -29800 - port.scrollTop - 28, 300,100);
+    act(() => { frames.shift()!(10); frames.shift()!(20); });
+    if (mode === 'retained' || mode === 'remounted') {
+      expect(port.scrollTop).toBe(-29793);
+      expect(current.getBoundingClientRect().top).toBe(before);
+    } else expect(port.scrollTop).toBe(-29765);
+    if (current !== anchor && current.isConnected) current.replaceWith(anchor);
+    if (mode === 'missing') port.append(anchor);
+  });

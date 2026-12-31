@@ -20,6 +20,7 @@ export type SmartListLoadPage<T, F extends object = object> = (
   context: SmartListLoadContext
 ) => Read<PageResult<T>>;
 export type SmartListConfig<T, F extends object = object> = Omit<SharedConfig<T, F>, 'pollDelta'> & {
+  lookupKey?: (item: T) => string | undefined;
   pollDelta?: Omit<SmartListPollDeltaConfig<T, F>, 'load'> & {
     load: (
       query: ListQuery<F>,
@@ -34,6 +35,10 @@ type WindowOptions = { total?: number; hasMore?: boolean; nextCursor?: string | 
 type Options = { totalDelta?: number; loadedRange?: 'any' | 'before-or-within' };
 export interface SmartListHandle<T> {
   itemsSnapshot(): readonly T[];
+  visibleItemByKey(key: string | number): T | undefined;
+  visibleItemByLookupKey(key: string): T | undefined;
+  patchVisibleItemByKey(key: string | number, update: Update<T>): boolean;
+  patchVisibleItemsByKey(keys: Iterable<string | number>, update: Update<T>): boolean;
   visibleItemCount(): number;
   totalItemCount(): number;
   adjustVisibleTotal(delta: number): boolean;
@@ -88,6 +93,7 @@ export class ListStore<T, F extends object> implements SmartListHandle<T> {
   };
   private listeners = new Set<() => void>();
   private pending?: AbortController;
+  beforeAppend?: () => void;
   private page = 0;
   private cursor?: string | null;
   private revision = 0;
@@ -97,12 +103,16 @@ export class ListStore<T, F extends object> implements SmartListHandle<T> {
   // current window, indexed by row identity (or position for unkeyed rows).
   private valueSources = new Map<string, { item: T; source: unknown }>();
 
+  private positions: ReturnType<ListStore<T, F>['buildIndex']>;
+
   constructor(
     public config: SmartListConfig<T, F>,
     readonly query: ListQuery<F>,
     private load?: SmartListLoadPage<T, F>,
     readonly firstSize = query.pageSize
-  ) {}
+  ) {
+    this.positions = this.buildIndex(this.snapshot.items, config);
+  }
   subscribe = (notify: () => void) => {
     this.listeners.add(notify);
     return () => {
@@ -135,9 +145,8 @@ export class ListStore<T, F extends object> implements SmartListHandle<T> {
     return entry && entry.item === item ? entry.source : item;
   }
   sourceItemSnapshot(identity: string) {
-    const key = identity.trim();
-    const index = this.snapshot.items.findIndex((item, index) => this.id(item, index).trim() === key);
-    return index < 0 ? undefined : this.sourceFor(this.snapshot.items[index], index);
+    const index = this.positions.normalized.get(identity.trim());
+    return index === undefined ? undefined : this.sourceFor(this.snapshot.items[index], index);
   }
   sourceItemsSnapshot() {
     return this.snapshot.items.map((item, index) => this.sourceFor(item, index));
@@ -156,31 +165,81 @@ export class ListStore<T, F extends object> implements SmartListHandle<T> {
       if (entry && entry.item === item) this.valueSources.set(this.id(item, index + offset), entry);
     });
   }
-  private publish(changes: Partial<Snapshot<T>>) {
-    if (changes.items) this.reindexValues(changes.items);
+  private publish(changes: Partial<Snapshot<T>>, keepKeys = false) {
+    if (changes.items && changes.items !== this.snapshot.items) {
+      this.reindexValues(changes.items);
+      if (!keepKeys) this.positions = this.buildIndex(changes.items, this.config);
+    }
     this.snapshot = { ...this.snapshot, ...changes };
     for (const notify of this.listeners) notify();
   }
-  id = (item: T, index = 0) => {
-    const cache = this.config.cacheable;
-    return String(
-      (typeof cache === 'object' ? cache.identity?.(item, index, this.query) : null) ??
-        this.config.trackBy?.(index, item) ??
-        smartListItemKeyFromItem(item) ??
-        (item as { id?: string })?.id ??
-        index
-    );
-  };
+  private cacheId(item: T, index: number, config: SmartListConfig<T, F>) {
+    const cache = config.cacheable;
+    return typeof cache === 'object' ? cache.identity?.(item, index, this.query) : undefined;
+  }
+  private identity(item: T, index: number, key: unknown) {
+    return String(key ?? smartListItemKeyFromItem(item) ?? (item as { id?: string })?.id ?? index);
+  }
+  id = (item: T, index = 0) => this.identity(item, index,
+    this.cacheId(item, index, this.config) ?? this.config.trackBy?.(index, item));
+
+  // An editor can have a different track key from its cached record. Repeated
+  // track keys get distinct React anchors but cannot address a single editor.
+  private buildIndex(items: readonly T[], config: SmartListConfig<T, F>) {
+    const byId = new Map<string, number>();
+    let normalized: Map<string, number> | undefined;
+    const byKey = new Map<string, number>();
+    const lookup = new Map<string, number>();
+    const ids: string[] = [];
+    const keys: string[] = [];
+    items.forEach((item, index) => {
+      const track = config.trackBy?.(index, item);
+      const id = this.identity(item, index, this.cacheId(item, index, config) ?? track);
+      const alternate = config.lookupKey?.(item);
+      if (alternate && !lookup.has(alternate)) lookup.set(alternate, index);
+      ids.push(id);
+      const trimmed = id.trim();
+      if (id !== trimmed) normalized ??= new Map(byId);
+      if (!byId.has(id)) byId.set(id, index);
+      if (normalized && !normalized.has(trimmed)) normalized.set(trimmed, index);
+      const key = String(track ?? '').trim();
+      keys.push(key);
+      if (key) byKey.set(key, byKey.has(key) ? -1 : index);
+    });
+    const anchors = config.trackBy ? keys.map((key, index) =>
+      byKey.get(key) === index ? key : `${key}::${ids[index]}:${index}`) : ids;
+    return { byId, normalized: normalized ?? byId, byKey, lookup, ids, keys, anchors };
+  }
+  indexFor(config: SmartListConfig<T, F>) {
+    return config.trackBy === this.config.trackBy && config.cacheable === this.config.cacheable &&
+      config.lookupKey === this.config.lookupKey
+      ? this.positions : this.buildIndex(this.snapshot.items, config);
+  }
+  configure(config: SmartListConfig<T, F>, positions = this.indexFor(config)) {
+    this.positions = positions;
+    this.config = config;
+  }
+  visibleItemByKey(key: string | number) {
+    const index = this.positions.byKey.get(String(key).trim());
+    return index === undefined ? undefined : this.snapshot.items[index];
+  }
+  visibleItemByLookupKey(key: string) {
+    const index = this.positions.lookup.get(key);
+    return index === undefined ? undefined : this.snapshot.items[index];
+  }
+  private sortKey(item: T, index: number) {
+    const sort = this.config.sortable;
+    return typeof sort === 'object' && sort.sortKey
+      ? sort.sortKey(item, index, this.query)
+      : smartListLocalSortKeyFromItem(item);
+  }
   private sorted(items: readonly T[]) {
     const sort = this.config.sortable;
     if (!sort) return items;
     const keyed = items.map((item, i) => ({
       item,
       index: i,
-      key:
-        typeof sort === 'object' && sort.sortKey
-          ? sort.sortKey(item, i, this.query)
-          : smartListLocalSortKeyFromItem(item)
+      key: this.sortKey(item, i)
     }));
     keyed.sort((a, b) => compareSmartListLocalSortKeys(a.key, b.key));
     const sorted = keyed.map(row => row.item);
@@ -299,6 +358,7 @@ export class ListStore<T, F extends object> implements SmartListHandle<T> {
       const hasMore = explicitCursor
         ? !!this.cursor
         : converted.length >= query.pageSize && unique.length < total;
+      if (kind === 'next' && !prepend) this.beforeAppend?.();
       this.publish({
         items: this.sorted(unique),
         total,
@@ -349,13 +409,42 @@ export class ListStore<T, F extends object> implements SmartListHandle<T> {
     return this.visibleItemCount() > before;
   }
   patchVisibleItem(id: Target<T>, update: Update<T>) {
-    const items = [...this.snapshot.items];
-    const index = items.findIndex(typeof id === 'function' ? id : (item, i) => this.id(item, i) === String(id));
-    if (index < 0) return false;
-    const next = typeof update === 'function' ? update(items[index], index) : { ...items[index], ...update };
-    if (next === items[index]) return false;
-    items[index] = next;
-    this.commitItems(this.sorted(items), this.snapshot.total, this.snapshot.hasMore);
+    const index = typeof id === 'function'
+      ? this.snapshot.items.findIndex(id) : this.positions.byId.get(String(id));
+    return index !== undefined && index >= 0 && this.patchAt([index], update);
+  }
+  patchVisibleItemByKey(key: string | number, update: Update<T>) {
+    return this.patchVisibleItemsByKey([key], update);
+  }
+  patchVisibleItemsByKey(keys: Iterable<string | number>, update: Update<T>) {
+    const indices = new Set<number>();
+    for (const key of keys) {
+      const index = this.positions.byKey.get(String(key).trim());
+      if (index !== undefined && index >= 0) indices.add(index);
+    }
+    return this.patchAt(indices, update);
+  }
+  private patchAt(indices: Iterable<number>, update: Update<T>) {
+    const { items, total, hasMore } = this.snapshot;
+    let changed: T[] | undefined;
+    let keepKeys = true;
+    let reorder = false;
+    for (const index of indices) {
+      const current = items[index];
+      const next = typeof update === 'function' ? update(current, index) : { ...current, ...update };
+      if (next === current) continue;
+      changed ??= [...items];
+      changed[index] = next;
+      const track = this.config.trackBy?.(index, next);
+      if (this.config.lookupKey?.(current) !== this.config.lookupKey?.(next) ||
+          String(track ?? '').trim() !== this.positions.keys[index] ||
+          this.identity(next, index, this.cacheId(next, index, this.config) ?? track) !== this.positions.ids[index]) keepKeys = false;
+      if (this.config.sortable && compareSmartListLocalSortKeys(this.sortKey(current, index), this.sortKey(next, index))) {
+        reorder = true;
+      }
+    }
+    if (!changed) return false;
+    this.commitItems(reorder ? this.sorted(changed) : changed, total, hasMore, keepKeys && !reorder);
     return true;
   }
   patchConvertedVisibleItem(source: unknown) {
@@ -365,13 +454,13 @@ export class ListStore<T, F extends object> implements SmartListHandle<T> {
   upsertConvertedVisibleItem(source: unknown, options?: Options) {
     const item = this.convert(source);
     const key = this.id(item);
-    if (this.snapshot.items.some((row, i) => this.id(row, i) === key)) return this.patchVisibleItem(key, () => item);
+    if (this.positions.byId.has(key)) return this.patchVisibleItem(key, () => item);
     return this.reinsertVisibleItem(item, options);
   }
   reinsertVisibleItem(item: T, options?: Options) {
     const { items, total, hasMore } = this.snapshot;
     const key = this.id(item, items.length);
-    if (items.some((row, i) => this.id(row, i) === key)) return false;
+    if (this.positions.byId.has(key)) return false;
     const sorted = this.sorted([...items, item]);
     if (options?.loadedRange === 'before-or-within' && hasMore && items.length >= this.query.pageSize &&
         sorted.at(-1) === item) {
@@ -382,7 +471,8 @@ export class ListStore<T, F extends object> implements SmartListHandle<T> {
     return true;
   }
   removeVisibleItemByIdentity(id: string | number, options?: Options) {
-    return this.removeVisibleItems((row, i) => this.id(row, i).trim() === String(id).trim(), options);
+    const key = String(id).trim();
+    return this.positions.normalized.has(key) && this.removeVisibleItems((_row, i) => this.positions.ids[i].trim() === key, options);
   }
   removeVisibleItems(predicate: (row: T, i: number) => boolean, options?: Options) {
     const { items, total } = this.snapshot;
@@ -400,9 +490,9 @@ export class ListStore<T, F extends object> implements SmartListHandle<T> {
   private normalizedTotal(items: readonly T[], total?: number) {
     return total !== undefined && Number.isFinite(total) ? Math.max(items.length, Math.trunc(total)) : items.length;
   }
-  private commitItems(items: readonly T[], total: number, hasMore = items.length < total) {
+  private commitItems(items: readonly T[], total: number, hasMore = items.length < total, keepKeys = false) {
     this.revision++;
-    this.publish({ items, total: this.normalizedTotal(items, total), hasMore });
+    this.publish({ items, total: this.normalizedTotal(items, total), hasMore }, keepKeys);
   }
   private updateWindow(items: readonly T[], options: number | WindowOptions, sync: boolean) {
     const settings = typeof options === 'number' ? { total: options } : options;

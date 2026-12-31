@@ -152,6 +152,35 @@ it('opens a keyboard action menu with only supported choices and preserves the u
   expect(onSelect).not.toHaveBeenCalled();
 });
 
+it('keeps a linked article title independent of the card action', async () => {
+  const onSelect = vi.fn();
+  const link = <a href="/news" onClick={event => event.preventDefault()}><span>News</span></a>;
+  await render(<InfoCard card={{id: 'news', title: 'News', clickable: true}} cardTitle={link} onSelect={onSelect} />);
+  expect(element('h4 a').getAttribute('href')).toBe('/news');
+  await click('h4 a span');
+  expect(onSelect).not.toHaveBeenCalled();
+  await click('article');
+  expect(onSelect).toHaveBeenCalledOnce();
+  await render(<DetailCard card={{title: 'News', contentHtml: '<p>Story</p>'}} cardTitle={link} />);
+  expect(element('h2 a').getAttribute('href')).toBe('/news');
+  expect(element('h2').textContent).toBe('News');
+});
+
+it('shows the chat timestamp separately from the unread count and clears it on a row update', async () => {
+  const card = {id: 'chat', title: 'Team', dateIso: '2026-03-07T08:30:00Z', unread: 2};
+  await render(<SingleRow card={{...card, timestampLabel: '07/03/26 08:30'}} />);
+  const time = element('article > time.ui-single-row__timestamp');
+  expect(time.getAttribute('datetime')).toBe(card.dateIso);
+  expect(time.textContent).toBe('07/03/26 08:30');
+  expect(element('.ui-single-row__corner-counter').textContent).toBe('2');
+  await render(<SingleRow card={{...card, dateIso: null, timestampLabel: 'Yesterday'}} />);
+  expect(element('time')).toBe(time);
+  expect(time.hasAttribute('datetime')).toBe(false);
+  expect(time.textContent).toBe('Yesterday');
+  await render(<SingleRow card={card} />);
+  expect(host.querySelector('time')).toBeNull();
+});
+
 it('keeps notification menu and keyboard activation distinct and replaces the unread counter after marking read', async () => {
   const card: SingleRowData = {
     id: 'notification', title: 'New comment', subtitle: 'Club', detail: 'Meeting', metaRows: ['Yesterday'],

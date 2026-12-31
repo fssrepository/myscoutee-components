@@ -267,6 +267,8 @@ export const CARD_MENU_ACTIONS: Readonly<Record<CardMenuActionId, CardMenuAction
   openNotificationRoleTarget: { label: 'notification.action.open', icon: 'open_in_new', tone: 'accent' },
   openNotificationPayments: {label:'payment.history.title',icon:'receipt_long',tone:'accent'},
   openNotificationContacts: { label: 'contacts', icon: 'contacts', tone: 'accent' },
+  openNotificationChatRequests: { label: 'contact.chat.requests', icon: 'pending_actions', tone: 'accent' },
+  openNotificationChats: { label: 'chats', icon: 'chat', tone: 'accent' },
   openNotificationChat: { label: 'chat', icon: 'chat', tone: 'accent' },
   openNotificationAnnouncement: { label: 'announcement.view', icon: 'campaign', tone: 'accent' },
   openNotificationCase: { label: 'case.view', icon: 'home_repair_service', tone: 'accent' },

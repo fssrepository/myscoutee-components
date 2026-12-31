@@ -724,6 +724,22 @@ describe('AppMenuComponent delayed drag', () => {
     expect(menu.open).toBe(false);
   });
 
+  it('keeps the icon and label at the start and the arrow at the end of a wide pill', () => {
+    const {get} = renderMenu({kind:'inline',items:[
+      {id:'schedule',label:'Once',icon:'event_repeat',layout:'pill',kind:'action',trailingIcon:'chevron_right'},
+      {id:'plain',label:'Save',layout:'pill',kind:'action'}
+    ]});
+    const button = get('[data-guide-item=schedule]');
+    button.style.width = '152px';
+    const main = get('[data-guide-item=schedule] .app-menu__button-row-main');
+    expect(main.querySelector('mat-icon')?.textContent).toBe('event_repeat');
+    expect(main.querySelector('.app-menu__button-row-label')?.textContent).toBe('Once');
+    expect(button.lastElementChild?.textContent?.trim()).toBe('chevron_right');
+    expect(getComputedStyle(main).flexGrow).toBe('1');
+    expect(getComputedStyle(main).justifyContent).toBe('flex-start');
+    expect(getComputedStyle(get('[data-guide-item=plain] .app-menu__button-row-main')).justifyContent).toBe('center');
+  });
+
   it('renders an image stack, image-only buttons and compact avatar labels with load fallback', () => {
     const {get,host} = renderMenu({kind:'inline',items:[
       {id:'stack',layout:'image-stack',imageStack:[

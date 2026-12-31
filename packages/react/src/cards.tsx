@@ -56,7 +56,7 @@ function activate(action?: () => void) {
         tabIndex: 0,
         role: 'button',
         onClick(event: MouseEvent) {
-          if (!(event.target as Element).closest('[data-ui="app-menu"]')) action();
+          if (!(event.target as Element).closest('[data-ui="app-menu"], .ui-info-card__title a')) action();
         },
         onKeyDown(e: KeyboardEvent) {
           if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
@@ -87,9 +87,11 @@ function CardMenu({ menu, disabled, onSelect, onItemSelect }: {
 
 export const DetailCard = memo(function DetailCard({
   card,
+  cardTitle,
   imagePosition
 }: {
   card: DetailCardData;
+  cardTitle?: ReactNode;
   imagePosition?: 'start' | 'end';
 }) {
   const html = useMemo(
@@ -109,7 +111,7 @@ export const DetailCard = memo(function DetailCard({
           />
         )}
         <div className="ui-detail-card__copy">
-          <h2>{card.title}</h2>
+          <h2>{cardTitle ?? card.title}</h2>
           <div className="ui-detail-card__body" dangerouslySetInnerHTML={{ __html: html }} />
         </div>
       </article>
@@ -177,12 +179,14 @@ function Overlay({
 
 export const InfoCard = memo(function InfoCard({
   card,
+  cardTitle,
   headingLevel = 4,
   onSelect,
   onMenuSelect,
   onAction,
   onSelectionChange
 }: Props<InfoCardData> & {
+  cardTitle?: ReactNode;
   headingLevel?: number;
   onSelectionChange?: () => void;
 }) {
@@ -310,7 +314,7 @@ export const InfoCard = memo(function InfoCard({
                   aria-level={headingLevel}
                   className={classes('ui-info-card__title', card.titleLines && 'ui-info-card__title--limited')}
                 >
-                  {card.title}
+                  {cardTitle ?? card.title}
                 </h4>
               )}
               {rows?.map((row, i) => (
@@ -460,6 +464,9 @@ export const SingleRow = memo(function SingleRow({ card, onSelect, onMenuSelect 
           <CardMenu menu={{ items, title: card.title }} disabled={card.progressRing} onSelect={(id) => onMenuSelect?.(id, card)} />
           {!card.unread && !!card.badgeCount && <span className="card-badge">{counterBadge(card.badgeCount)}</span>}
         </span>
+        {card.timestampLabel && (
+          <time className="ui-single-row__timestamp" dateTime={card.dateIso ?? undefined}>{card.timestampLabel}</time>
+        )}
       </article>
     </div>
   );

@@ -249,6 +249,51 @@ describe('SmartList live updates', () => {
     expect(list.patchVisibleItemByKey('moved', {})).toBe(false);
   });
 
+  it('patches a receipt across groups once and keeps unrelated rows and prior snapshots intact', () => {
+    const groupBy = vi.fn((row: Row) => row.label[0]);
+    const { fixture, list, state } = render({ groupBy });
+    const data = Array.from({ length: 300 }, (_, i) => ({ id: String(i), label: (i < 150 ? 'A' : 'B') + i }));
+    list.replaceVisibleItems(data, { total: 345, nextCursor: 'next' });
+    fixture.detectChanges();
+    const before = list['listRows'](true);
+    const previous = state.mock.lastCall![0];
+    const sibling = fixture.nativeElement.querySelector('[data-id="2"]');
+    sibling.focus();
+    groupBy.mockClear();
+    state.mockClear();
+    const patch = vi.fn((row: Row) => row.id === '1' ? row : { ...row, label: row.label + ' read' });
+    expect(list.patchVisibleItemsByKey(['missing', 299, '1', '149', '299', '298'], patch)).toBe(true);
+    fixture.detectChanges();
+    fixture.detectChanges();
+    expect(patch.mock.calls.map(([row]) => row.id)).toEqual(['299', '1', '149', '298']);
+    expect(groupBy.mock.calls.map(([row]) => row.id)).toEqual(['299', '149', '298']);
+    expect(previous.groups[1].items[149].label).toBe('B299');
+    expect(list['listRows'](true)[0][2]).toBe(before[0][2]);
+    expect(document.activeElement).toBe(sibling);
+    expect(list.visibleItemByKey(1)).toBe(data[1]);
+    for (const id of [149, 298, 299]) {
+      const row = list.visibleItemByKey(id);
+      expect(row?.label).toBe(data[id].label + ' read');
+      expect(list.sourceItemSnapshot(String(id))).toBe(row);
+      expect(fixture.nativeElement.querySelector('[data-id="' + id + '"]').textContent).toBe(row?.label);
+    }
+    expect(list.patchVisibleItemsByKey(['1', 'missing'], patch)).toBe(false);
+    expect(state).toHaveBeenCalledOnce();
+    expect(state.mock.lastCall![0]).toMatchObject({ total: 345, hasMore: true });
+  });
+
+  it('resolves a batch before changing keys and regroups all affected rows together', () => {
+    const { list, state } = render({ groupBy: row => row.label });
+    list.replaceVisibleItems(rows);
+    state.mockClear();
+    expect(list.patchVisibleItemsByKey(['a', 'b', 'new'], row =>
+      row.id === 'a' ? { ...row } : { id: 'new', label: 'A' })).toBe(true);
+    expect(state).toHaveBeenCalledOnce();
+    expect(state.mock.lastCall![0].groups[0].items).toHaveLength(2);
+    expect(list.visibleItemByKey('new')).toEqual({ id: 'new', label: 'A' });
+    expect(list.visibleItemByKey('b')).toBeUndefined();
+  });
+
   it('keeps the original source for a display edit and rejects missing keys without a predicate scan', () => {
     const trackBy = vi.fn((_index: number, row: Row) => row.id);
     const convert = (source: Row) => ({ ...source, smartListKey: source.id });
@@ -1490,6 +1535,7 @@ describe('SmartList live updates', () => {
     const calendar = fixture.debugElement.query(By.css('app-smart-list-page-card'));
     const { trackByItem } = calendar.componentInstance.model;
     expect(trackByItem(1, rows[1])).toBe('b-1');
+    expect(list.patchVisibleItemsByKey(['b-1'], { label: 'unused' })).toBe(false);
     list.config = { ...list.config, snapMode: 'none' };
     expect(list['resolvedSnapMode']()).toBe('none');
     list.config = { ...list.config, snapMode: 'mandatory' };

@@ -605,6 +605,53 @@ it('removes the timed loading ring when a compact carousel receives its first ca
   expect(select('.smart-list--horizontal').textContent).toContain('Title 1');
 });
 
+it('starts on the requested horizontal row once and preserves navigation when more rows load', async () => {
+  const state = vi.fn();
+  const ref = createRef<SmartListHandle<Item>>();
+  const scroll = vi.fn();
+  const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: scroll });
+  try {
+    const loadPage = ({page}: ListQuery) => ({
+      items: rows.slice(page * 3, page * 3 + 3), total: 6, nextCursor: page ? null : '3'
+    });
+    await act(async () => root.render(<SmartList ref={ref} loadPage={loadPage} renderItem={render}
+      config={{orientation: 'horizontal', pageSize: 3, pagination: {mode: 'arrows', initialIndex: 5}}}
+      onStateChange={state} />));
+    expect(state.mock.calls.find(([s]) => s.items.length)?.[0].cursorIndex).toBe(2);
+    expect(scroll.mock.instances[0]).toBe(select('[data-smart-list-index="2"]'));
+    expect(scroll).toHaveBeenCalledExactlyOnceWith({ block: 'nearest', inline: 'start', behavior: 'instant' });
+    await act(async () => select('[data-guide-field="pagination-prev"]').click());
+    await act(() => ref.current!.loadMore());
+    expect(ref.current!.visibleItemCount()).toBe(6);
+    expect(state.mock.lastCall?.[0].cursorIndex).toBe(1);
+    expect(scroll).toHaveBeenCalledTimes(2);
+  } finally {
+    if (original) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', original);
+    else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+  }
+});
+
+it('opens the first fullscreen stack on the configured horizontal card and keeps the next selection', async () => {
+  const items = rows.slice(0, 3);
+  const view = (initialIndex: number) => <SmartList items={items} renderItem={render} presentation="fullscreen"
+    config={{orientation: 'horizontal', pagination: {mode: 'arrows', initialIndex}}} />;
+  await act(async () => root.render(view(1)));
+  expect(select('.smart-list__fullscreen-card--active [data-single-row-id="2"]')).not.toBeNull();
+  await act(async () => select('[data-guide-field="pagination-next"]').click());
+  await act(async () => root.render(view(0)));
+  expect(select('.smart-list__fullscreen-card--active [data-single-row-id="3"]')).not.toBeNull();
+});
+
+it.each([['horizontal', 1.5, 1], ['horizontal', -1, 0], ['horizontal', NaN, 0], ['vertical', 2, 0]] as const)(
+  'normalizes the initial %s index %s', async (orientation, initialIndex, expected) => {
+    const state = vi.fn();
+    await act(async () => root.render(<SmartList items={rows.slice(0, 3)} renderItem={render}
+      config={{orientation, pagination: {mode: 'arrows', initialIndex}}} onStateChange={state} />));
+    expect(state.mock.lastCall?.[0].cursorIndex).toBe(expected);
+  }
+);
+
 it.each(['vertical','horizontal'] as const)('keeps arrows attached to the %s viewport and updates the active dot', async orientation => {
   const state = vi.fn();
   await act(async () => root.render(<SmartList items={rows.slice(0,3)} config={{
@@ -1096,4 +1143,103 @@ it('selects the converted source of a timeline badge even when the board supplie
   act(() => span.click());
   expect(chosen).toHaveBeenCalledWith(expect.objectContaining({item:'SECOND',sourceItem:'second',
     timelineStartOffsetMinutes:30,timelineEndOffsetMinutes:40}));
+});
+
+it('addresses the last row in a 300-row list and batches receipts without reading sibling keys or sorting again', async () => {
+  const ref = createRef<SmartListHandle<Item>>();
+  const items = Array.from({length:300}, (_, i) => ({id:String(i), title:'Message', revision:1}));
+  const trackBy = vi.fn((_index: number, item: Item) => item.id);
+  const sortKey = vi.fn((item: Item) => Number(item.id));
+  const state = vi.fn();
+  await act(async () => root.render(<SmartList ref={ref} items={items} config={{trackBy, sortable:{sortKey}}}
+    renderItem={item => <input defaultValue={item.title}/>} onStateChange={state}/>));
+  const list = ref.current!;
+  const field = select('[data-smart-list-index="2"] input');
+  const previous = list.itemsSnapshot();
+  trackBy.mockClear();
+  sortKey.mockClear();
+  state.mockClear();
+  expect(list.visibleItemByKey(299)).toBe(previous[299]);
+  expect(list.visibleItemByKey('missing')).toBeUndefined();
+  expect(list.sourceItemSnapshot(' 299 ')).toBe(previous[299]);
+  expect(list.patchVisibleItem('absent', {})).toBe(false);
+  expect(list.removeVisibleItemByIdentity('absent')).toBe(false);
+  expect(trackBy).not.toHaveBeenCalled();
+  act(() => { expect(list.patchVisibleItemsByKey(['299',299,'missing',201], item =>
+    ({...item,revision:item.revision+1}))).toBe(true); });
+  expect(trackBy.mock.calls.map(([,row]) => row.id)).toEqual(['299','201']);
+  expect(sortKey.mock.calls.every(([row]) => ['201','299'].includes(row.id))).toBe(true);
+  expect(state).toHaveBeenCalledOnce();
+  expect(list.visibleItemByKey(299)?.revision).toBe(2);
+  expect(list.visibleItemByKey(201)?.revision).toBe(2);
+  expect(previous[299].revision).toBe(1);
+  expect(list.visibleItemByKey(2)).toBe(previous[2]);
+  expect(select('[data-smart-list-index="2"] input')).toBe(field);
+  expect(list.patchVisibleItemsByKey([299], row => row)).toBe(false);
+  trackBy.mockClear();
+  act(() => { expect(list.upsertConvertedVisibleItem({...items[299],title:'Latest'})).toBe(true); });
+  expect(trackBy.mock.calls.map(([,row]) => row.id)).toEqual(['299','299']);
+  expect(list.visibleItemByKey(299)?.title).toBe('Latest');
+  expect(list.totalItemCount()).toBe(300);
+});
+
+it('keeps identity and track indexes distinct across key changes, duplicate editors and removal', async () => {
+  const ref = createRef<SmartListHandle<Item>>();
+  const items = rows.slice(0,3);
+  const cacheable = {identity:(item: Item) => item.id};
+  const view = (trackBy: (index:number, item:Item) => string) => act(async () => root.render(
+    <SmartList ref={ref} config={{cacheable,trackBy}} items={items} renderItem={render}/>));
+  await view((_,item) => item.title);
+  const list = ref.current!;
+  act(() => { expect(list.patchVisibleItemsByKey(['Title 3'], {id:'moved'})).toBe(true); });
+  expect(list.sourceItemSnapshot('3')).toBeUndefined();
+  expect(list.sourceItemSnapshot('moved')).toBe(list.visibleItemByKey(' Title 3 '));
+  await view(index => ['same',' same ',''][index]);
+  expect(list.visibleItemByKey('same')).toBeUndefined();
+  expect(list.patchVisibleItemsByKey(['same',''], {title:'ambiguous'})).toBe(false);
+  expect(list.visibleItemByKey('Title 3')).toBeUndefined();
+  act(() => { list.removeVisibleItemByIdentity(' 2 '); });
+  await view((_,item) => 'editor-'+item.id);
+  expect(list.visibleItemByKey('editor-moved')).toBe(list.itemsSnapshot()[1]);
+  expect(list.visibleItemByKey('editor-2')).toBeUndefined();
+});
+
+it('retains first-match updates and removes all matching sources when cache identities repeat', async () => {
+  const ref = createRef<SmartListHandle<Item>>();
+  const items = rows.slice(0,4);
+  await act(async () => root.render(<SmartList ref={ref} items={items} renderItem={render}
+    config={{trackBy: (_,row) => row.id, cacheable:{identity:row => row.id === '1' ? 'first' : ' shared '}}}/>));
+  const list = ref.current!;
+  expect(list.sourceItemSnapshot('shared')).toBe(items[1]);
+  expect(list.sourceItemSnapshot('first')).toBe(items[0]);
+  act(() => { expect(list.patchVisibleItem(' shared ', {title:'First match'})).toBe(true); });
+  expect(list.visibleItemByKey('2')?.title).toBe('First match');
+  expect(list.visibleItemByKey('3')).toBe(items[2]);
+  act(() => { expect(list.removeVisibleItemByIdentity('shared')).toBe(true); });
+  expect(list.itemsSnapshot()).toEqual([items[0]]);
+});
+
+it('resolves alternate keys in display order after edits, removals and a changed lookup function', async () => {
+  const ref = createRef<SmartListHandle<Item>>();
+  const items = rows.slice(0,3);
+  const trackBy = (_index:number, row:Item) => row.id;
+  const lookup = vi.fn((row:Item) => row.title);
+  const view = (lookupKey:(row:Item) => string) => act(async () => root.render(
+    <SmartList ref={ref} items={items} renderItem={render} config={{trackBy, lookupKey}}/>));
+  await view(lookup);
+  const list = ref.current!;
+  lookup.mockClear();
+  expect(list.visibleItemByLookupKey('Title 3')).toBe(items[2]);
+  expect(list.visibleItemByLookupKey('absent')).toBeUndefined();
+  expect(lookup).not.toHaveBeenCalled();
+  act(() => { list.patchVisibleItemByKey(3, {revision:2}); });
+  expect(lookup.mock.calls.every(([row]) => row.id === '3')).toBe(true);
+  expect(list.visibleItemByLookupKey('Title 3')?.revision).toBe(2);
+  act(() => { list.patchVisibleItemByKey(1, {title:'Title 3'}); });
+  expect(list.visibleItemByLookupKey('Title 3')?.id).toBe('1');
+  act(() => { list.removeVisibleItemByIdentity('1'); });
+  expect(list.visibleItemByLookupKey('Title 3')?.id).toBe('3');
+  await view(row => 'alias-'+row.id);
+  expect(list.visibleItemByLookupKey('Title 3')).toBeUndefined();
+  expect(list.visibleItemByLookupKey('alias-2')).toBe(items[1]);
 });

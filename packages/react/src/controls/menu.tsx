@@ -6,7 +6,7 @@ import type { AppMenuDispatchConfig, AppMenuDragEvent, AppMenuDragPosition, AppM
 import { appMenuCounterConfig, appMenuGuideItemIds, appMenuItemSelectedByValue, appMenuModelSummary, appMenuResolveLiveValue as live,
   appMenuTriggerIcon, appMenuTriggerTrailingIcon, appMenuValuesEqual, appMenuVisibleCounterLabel as count,
   appMenuAlertCounter, visitAppMenuItems } from '@shared/components/menu/menu-summary';
-import { appMenuAlignment, appMenuListHeight, appMenuListWidth, appMenuMobileLayout, appMenuOpensUp, appMenuViewport } from '@shared/components/menu/menu-layout';
+import { APP_MENU_MARGIN_PX, appMenuPanelBounds, appMenuAlignment, appMenuListHeight, appMenuListWidth, appMenuMobileLayout, appMenuOpensUp, appMenuViewport } from '@shared/components/menu/menu-layout';
 import { useOverlay } from './overlay';
 import { Popup } from './popup';
 import type { PopupModel } from '@shared/components/popup/popup.types';
@@ -289,9 +289,12 @@ export function AppMenu(props: AppMenuProps) {
     function place() {
       // A refreshed action row may have replaced the button that opened the panel.
       const owner = preview?.owner ?? opener.current;
-      const rect = (button.contains(owner) ? owner! : button).getBoundingClientRect();
-      const bounds = appMenuViewport();
-      const availableWidth = Math.max(0, bounds.right - 16);
+      const triggerElement = button.contains(owner) ? owner! : button;
+      const rect = triggerElement.getBoundingClientRect();
+      const viewport = appMenuViewport();
+      const bounds = sheet ? viewport : appMenuPanelBounds(triggerElement, viewport);
+      const margin = APP_MENU_MARGIN_PX;
+      const availableWidth = Math.max(0, bounds.right - bounds.left - 2 * margin);
       const fullWidth = !tabs && trigger?.layout === 'field';
       menu.style.minWidth = sheet ? '0' : Math.min(availableWidth, rect.width) + 'px';
       menu.style.width = sheet ? availableWidth + 'px' : fullWidth ? Math.min(availableWidth, rect.width) + 'px' : 'max-content';
@@ -305,9 +308,9 @@ export function AppMenu(props: AppMenuProps) {
       menu.classList.toggle('app-menu__panel--open-up', above && !sheet);
       menu.classList.toggle('app-menu__panel--align-start', align === 'start');
       Object.assign(menu.style, {position: 'fixed', right: 'auto', zIndex: String(overlayLayer),
-        bottom: sheet ? '8px' : 'auto',
-        top: sheet ? 'auto' : Math.max(8, Math.min(top, bounds.bottom - height - 8)) + 'px',
-        left: sheet ? '8px' : Math.max(8, Math.min(left, bounds.right - width - 8)) + 'px'});
+        bottom: sheet ? margin + 'px' : 'auto',
+        top: sheet ? 'auto' : Math.max(margin, Math.min(top, bounds.bottom - height - margin)) + 'px',
+        left: (sheet ? margin : Math.max(bounds.left + margin, Math.min(left, bounds.right - width - margin))) + 'px'});
     }
     function outside(e: Event) {
       if (preview || (e.target instanceof Element && e.target.closest('[data-ui="app-tour-dialog"],[data-tour-picker]'))) return;

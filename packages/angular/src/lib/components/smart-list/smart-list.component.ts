@@ -100,6 +100,15 @@ import type {
   SmartListViewMode
 } from '../../../../../common/src/lib/components/smart-list/smart-list.types';
 
+interface RowPosition {
+  index: number;
+  groupIndex: number;
+}
+
+interface RowChange<T> extends RowPosition {
+  next: T;
+}
+
 interface ReverseAppendAnchor {
   element: HTMLElement;
   anchorKey: string;
@@ -195,7 +204,7 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
 
   private total = 0;
   private lookupPositions?: Map<string, number>;
-  private readonly rowByKey = new Map<string, { index: number; groupIndex: number }>();
+  private readonly rowByKey = new Map<string, RowPosition>();
   private resolvedListTrackKeys: Array<string | number> = [];
   private fallbackTrackKeyByObject = new WeakMap<object, string>();
   private sourceItemByIdentity = new Map<string, unknown>();
@@ -1775,7 +1784,7 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
       const position = this.rowByKey.get(id);
       if (position && itemIdentity(this.items[position.index], position.index) === id
         && this.visibleInsertionIndex(item) === position.index + 1
-        && this.patchStableRow(position.index, position.groupIndex, this.items[position.index], item)) {
+        && this.patchStableRows([{ ...position, next: item }])) {
         if (Number.isFinite(delta.total)) this.total = Math.max(this.items.length, Math.trunc(delta.total));
         this.hasMore = this.items.length < this.total;
         this.emitState();
@@ -4329,7 +4338,21 @@ private updateListSnapNearEndSuppression(scrollElement?: HTMLDivElement | null):
   ): boolean {
     const position = this.rowByKey.get(String(key).trim());
     return this.currentViewMode === 'list' && !!position
-      && this.patchItemAt(position.index, patch, position.groupIndex);
+      && this.patchItemsAt([position], patch);
+  }
+
+  /** Resolve all keys against the same snapshot and emit at most one list update. */
+  public patchVisibleItemsByKey(
+    keys: Iterable<string | number>,
+    patch: Partial<T> | ((item: T, index: number) => T)
+  ): boolean {
+    if (this.currentViewMode !== 'list') return false;
+    const positions = new Set<RowPosition>();
+    for (const key of keys) {
+      const position = this.rowByKey.get(String(key).trim());
+      if (position) positions.add(position);
+    }
+    return this.patchItemsAt(positions, patch);
   }
 
   public patchVisibleItem(
@@ -4340,34 +4363,31 @@ private updateListSnapNearEndSuppression(scrollElement?: HTMLDivElement | null):
       return false;
     }
     const index = this.items.findIndex((item, itemIndex) => predicate(item, itemIndex));
-    return index >= 0 && this.patchItemAt(index, patch);
+    return index >= 0 && this.patchItemsAt([{ index, groupIndex: -1 }], patch);
   }
 
-  private patchItemAt(
-    index: number, patch: Partial<T> | ((item: T, index: number) => T),
-    groupIndex?: number, converted?: { source: unknown }
+  private patchItemsAt(
+    positions: Iterable<RowPosition>, patch: Partial<T> | ((item: T, index: number) => T),
+    converted?: { source: unknown }
   ): boolean {
-    const currentItem = this.items[index];
-    if (currentItem === undefined) {
-      return false;
+    const changes: RowChange<T>[] = [];
+    for (const position of positions) {
+      const current = this.items[position.index];
+      if (current === undefined) continue;
+      const next = typeof patch === 'function'
+        ? patch(current, position.index)
+        : { ...(current as object), ...(patch as object) } as T;
+      if (next !== current) changes.push({ ...position, next });
     }
-    const nextItem = typeof patch === 'function'
-      ? patch(currentItem, index)
-      : {
-        ...(currentItem as object),
-        ...(patch as object)
-      } as T;
-    if (nextItem === currentItem) {
-      return false;
-    }
-    if (groupIndex === undefined || !this.patchStableRow(index, groupIndex, currentItem, nextItem, converted)) {
+    if (!changes.length) return false;
+    if (!this.patchStableRows(changes, converted)) {
       const previousItems = this.items;
       const nextItems = previousItems.slice();
-      nextItems[index] = nextItem;
+      for (const { index, next } of changes) nextItems[index] = next;
       this.items = this.orderSortableItems(nextItems);
       this.syncVisibleSources(previousItems);
       this.syncGroups();
-      if (converted) this.cacheVisibleSourceItem(converted.source, nextItem);
+      if (converted) this.cacheVisibleSourceItem(converted.source, changes[0].next);
       this.finiteStepper.syncBounds();
     }
     this.emitState();
@@ -4376,48 +4396,57 @@ private updateListSnapNearEndSuppression(scrollElement?: HTMLDivElement | null):
     return true;
   }
 
-  private patchStableRow(
-    index: number, groupIndex: number, current: T, next: T, converted?: { source: unknown }
-  ): boolean {
-    const group = this.groups[groupIndex];
+  private patchStableRows(changes: RowChange<T>[], converted?: { source: unknown }): boolean {
     const query = this.currentQuery();
-    const key = this.resolvedListTrackKeys[index];
-    if ((this.sortableConfig() && compareSmartListLocalSortKeys(
-        this.localSortKeyForItem(current, query, index), this.localSortKeyForItem(next, query, index)
-      ) !== 0)
-      || this.normalizedConfiguredTrackKey(index, next) !== key
-      || this.config.lookupKey?.(current) !== this.config.lookupKey?.(next)
-      || (this.config.groupBy && this.config.groupBy(next, query) !== group.label)) {
-      return false;
+    const identities: string[] = [];
+    // Check the whole batch before touching any cached sources or rendered rows.
+    for (const { index, groupIndex, next } of changes) {
+      const current = this.items[index];
+      if (groupIndex < 0 || (this.sortableConfig() && compareSmartListLocalSortKeys(
+          this.localSortKeyForItem(current, query, index), this.localSortKeyForItem(next, query, index)
+        ) !== 0)
+        || this.normalizedConfiguredTrackKey(index, next) !== this.resolvedListTrackKeys[index]
+        || this.config.lookupKey?.(current) !== this.config.lookupKey?.(next)
+        || (this.config.groupBy && this.config.groupBy(next, query) !== this.groups[groupIndex].label)) {
+        return false;
+      }
+      const identity = this.cacheTrackKey(next, index, query);
+      if (identity !== this.cacheTrackKey(current, index, query)) return false;
+      identities.push(String(identity));
     }
-    const identity = this.cacheTrackKey(next, index, query);
-    if (identity !== this.cacheTrackKey(current, index, query)) return false;
 
-    const offset = index - group.startIndex;
     const items = this.items.slice();
-    items[index] = next;
-    this.items = items;
-    const stack = this.renderedStack;
-    if (stack && stack.current.$implicit !== current && stack.next?.$implicit !== current && stack.third?.$implicit !== current) {
-      this.renderedStack = { ...stack, items };
-    }
-    // A display-only edit must retain the DTO supplied by the converter.
-    if (converted || !this.resolvedConverter(query)) {
-      this.sourceItemByIdentity.set(String(identity), converted ? converted.source : next);
-    }
-    this.rememberResolvedListTrackKey(next, key);
-    const groupItems = this.groups.length === 1 ? items : group.items.slice();
-    if (groupItems !== items) groupItems[offset] = next;
-    this.groups = this.groups.slice();
-    const updated = { ...group, items: groupItems };
-    this.groups[groupIndex] = updated;
+    const groups = this.groups.slice();
     const rendered = this.renderedGroups;
-    if (rendered) {
-      const rows = rendered.rows.slice();
-      rows[groupIndex] = rows[groupIndex].slice();
-      rows[groupIndex][offset] = this.prepareRow(updated, next, offset, query, rendered.selectMode, rendered.imagesEnabled);
-      this.renderedGroups = { ...rendered, groups: this.groups, rows };
+    const rows = rendered?.rows.slice();
+    const stack = this.renderedStack;
+    let stackChanged = false;
+    const updateSource = converted || !this.resolvedConverter(query);
+    for (const [i, { index, groupIndex, next }] of changes.entries()) {
+      const current = items[index];
+      if (stack && (stack.current.$implicit === current || stack.next?.$implicit === current || stack.third?.$implicit === current)) {
+        stackChanged = true;
+      }
+      items[index] = next;
+      // A display-only edit must retain the DTO supplied by the converter.
+      if (updateSource) this.sourceItemByIdentity.set(identities[i], converted ? converted.source : next);
+      this.rememberResolvedListTrackKey(next, this.resolvedListTrackKeys[index]);
+
+      const group = this.groups[groupIndex];
+      if (groups[groupIndex] === group) {
+        groups[groupIndex] = { ...group, items: groups.length === 1 ? items : group.items.slice() };
+        if (rows) rows[groupIndex] = rows[groupIndex].slice();
+      }
+      const offset = index - group.startIndex;
+      groups[groupIndex].items[offset] = next;
+      if (rendered && rows) {
+        rows[groupIndex][offset] = this.prepareRow(groups[groupIndex], next, offset, query, rendered.selectMode, rendered.imagesEnabled);
+      }
     }
+    this.items = items;
+    this.groups = groups;
+    if (stack && !stackChanged) this.renderedStack = { ...stack, items };
+    if (rendered && rows) this.renderedGroups = { ...rendered, groups, rows };
     return true;
   }
 
@@ -4440,7 +4469,7 @@ private updateListSnapNearEndSuppression(scrollElement?: HTMLDivElement | null):
       const key = smartListItemKeyFromItem(next);
       const position = key == null ? undefined : this.rowByKey.get(String(key).trim());
       if (position) {
-        return this.patchItemAt(position.index, () => next, position.groupIndex, { source });
+        return this.patchItemsAt([position], () => next, { source });
       }
       if (this.rowByKey.size === this.items.length) return false;
     }

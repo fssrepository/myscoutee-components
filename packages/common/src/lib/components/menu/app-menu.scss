@@ -888,6 +888,11 @@ $include-panel: true !default;
   min-width: 0;
 }
 
+.app-menu__button-row-main:has(~ .app-menu__button-row-caret) {
+  flex: 1 1 auto;
+  justify-content: flex-start;
+}
+
 :host(.app-menu-host--compact) .app-menu__button-row-main {
   gap: var(--app-menu-compact-row-item-gap);
 }

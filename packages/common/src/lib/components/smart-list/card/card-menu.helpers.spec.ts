@@ -1,6 +1,15 @@
 import { buildCardMenuItems } from './card-menu.helpers';
 
 describe('shared card action menus', () => {
+  it('keeps chat request and decision destinations distinct from a single room', () => {
+    const card = { menuActions: ['openNotificationChatRequests', 'openNotificationChats', 'openNotificationChat'] };
+    expect(buildCardMenuItems(card, null, 'action', 'blue')).toMatchObject([
+      { id: 'openNotificationChatRequests', label: 'contact.chat.requests' },
+      { id: 'openNotificationChats', label: 'chats' },
+      { id: 'openNotificationChat', label: 'chat' }
+    ]);
+  });
+
   it('distinguishes a personal block from a support case action', () => {
     const card = { menuActions: ['inviteMembers', 'blockUser'] };
     expect(buildCardMenuItems(card, null, 'tinted', 'default')).toMatchObject([

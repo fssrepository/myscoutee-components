@@ -736,6 +736,27 @@ it('bounds imported rating criteria and closes the previous subject’s dialog',
   expect(host.querySelector('input')!.value).toBe('3');
 });
 
+it('positions a menu within the popup width and uses the screen height outside a nested scroller', () => {
+  act(() => root.render(<div className="ui-popup__panel"><div style={{overflow:'auto'}}>
+    <AppMenu kind="select" items={[{id:'one'}]}/>
+  </div></div>));
+  const popup = host.firstElementChild!;
+  popup.getBoundingClientRect = () => new DOMRect(140,80,320,160);
+  popup.firstElementChild!.getBoundingClientRect = () => new DOMRect(200,150,240,70);
+  const trigger = host.querySelector('button')!;
+  trigger.getBoundingClientRect = () => new DOMRect(412,192,34,24);
+  click('.app-menu__trigger');
+  const panel = document.querySelector<HTMLElement>('[role=menu]')!;
+  expect(panel.style.maxWidth).toBe('304px');
+  expect(panel.style.left).toBe('250px');
+  expect(panel.style.top).toBe('222px');
+  popup.getBoundingClientRect = () => new DOMRect(150,80,160,160);
+  trigger.getBoundingClientRect = () => new DOMRect(151,192,34,24);
+  act(() => window.dispatchEvent(new Event('resize')));
+  expect(panel.style.maxWidth).toBe('144px');
+  expect(panel.style.left).toBe('158px');
+});
+
 it('positions a field menu above its trigger, remeasures the visible panel and releases the observer when closed', () => {
   vi.stubGlobal('innerWidth',1050);
   vi.stubGlobal('innerHeight',700);
