@@ -429,13 +429,17 @@ describe('SmartList live updates', () => {
 
   it.each(listPageCases)('resolves paging for $name', async ({ count, total, extra, hasMore }) => {
     const { list, state } = render();
-    list.loadPage = () => of({ items: rows.slice(0, count), total, ...extra });
+    // Give the rendered page a scrollbar so viewport autofill cannot fetch another page.
+    Object.defineProperties(list.scrollElement()!, { clientHeight: { value: 100 }, scrollHeight: { value: 200 } });
+    const loadPage = vi.fn(() => of({ items: rows.slice(0, count), total, ...extra }));
+    list.loadPage = loadPage;
     expect(await list.preloadNextListPage({ force: true })).toBe(count > 0);
     // An empty append still finishes the progress animation.
     await vi.waitFor(() => expect(state.mock.lastCall?.[0]).toMatchObject({
       total: Math.max(total, count), hasMore, loading: false
     }));
     expect(list.itemsSnapshot()).toEqual(rows.slice(0, count));
+    expect(loadPage).toHaveBeenCalledOnce();
   });
 
   it.each([
@@ -454,7 +458,8 @@ describe('SmartList live updates', () => {
     fixture.detectChanges();
     const host: HTMLElement = fixture.nativeElement;
     expect(Array.from(host.querySelectorAll('.ui-detail-card h2'), title => title.textContent)).toEqual(['A', 'B']);
-    expect(list.isLoadingActive()).toBe(false);
+    expect(list.isLoadingActive()).toBe(true);
+    await vi.waitFor(() => expect(list.isLoadingActive()).toBe(false));
     expect(list.scrollElement()?.scrollTop).toBe(0);
   });
 
@@ -834,7 +839,7 @@ describe('SmartList live updates', () => {
     expect(fixture.nativeElement.querySelector('[data-id=a]')).toBe(first);
     expect(list.itemsSnapshot()).toEqual(rows.slice(0, 2));
     expect(list.totalItemCount()).toBe(4);
-    expect(list.isLoadingActive()).toBe(false);
+    await vi.waitFor(() => expect(list.isLoadingActive()).toBe(false));
     expect(refreshed).not.toHaveBeenCalled();
   });
 
@@ -1084,7 +1089,7 @@ describe('SmartList live updates', () => {
     next.next({ items: rows.slice(2), total: 4, nextCursor: null });
     expect(await pending).toBe(true);
     expect(list.itemsSnapshot()).toEqual([edited, ...rows.slice(1)]);
-    expect(list.isLoadingActive()).toBe(false);
+    await vi.waitFor(() => expect(list.isLoadingActive()).toBe(false));
   });
 
   it.each(['window', 'delta'])('ignores a late %s refresh after the host was destroyed', async mode => {

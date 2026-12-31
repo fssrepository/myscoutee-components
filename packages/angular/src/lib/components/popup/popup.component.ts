@@ -2,6 +2,7 @@ import { GUIDE_CONTEXT } from '../dialog/tour/tour-context';
 import { CommonModule } from '@angular/common';
 import {
   ChangeDetectionStrategy,
+  ChangeDetectorRef,
   Component,
   AfterViewInit,
   ElementRef,
@@ -61,6 +62,7 @@ export class PopupComponent<TContext = unknown> implements OnInit, OnChanges, On
   protected toolbarStartControls: PopupControlView<TContext>[] = [];
   protected toolbarEndControls: PopupControlView<TContext>[] = [];
   protected readonly dateControlInjector = inject(Injector);
+  private readonly changeDetector = inject(ChangeDetectorRef);
 
   @ViewChild('surface') private surface?: ElementRef<HTMLElement>;
   private detachedSurface: HTMLElement | null = null;
@@ -263,16 +265,20 @@ export class PopupComponent<TContext = unknown> implements OnInit, OnChanges, On
     const surface = this.surface?.nativeElement;
     // Closing can destroy the entire parent view. Finish the exit before
     // notifying the owner. Retained editors already transition via [active].
-    if (surface && !this.retained && surface.getAnimations) {
+    const panel = surface?.querySelector(':scope > .ui-popup__panel');
+    if (surface && !this.retained && panel?.getAnimations) {
       surface.classList.add('ui-popup--leaving');
-      const exit = surface.getAnimations().find(animation =>
-        'animationName' in animation && animation.animationName === 'ui-popup-dismiss');
+      const exit = panel.getAnimations().find(animation =>
+        'transitionProperty' in animation && animation.transitionProperty === 'translate');
       if (exit) {
         this.dismissing = true;
         const finish = () => {
           surface.classList.remove('ui-popup--leaving');
           this.dismissing = false;
-          if (surface.isConnected) this.notifyClose(event);
+          if (!surface.isConnected) return;
+          // Model callbacks run after the click's render pass in zoneless apps.
+          this.changeDetector.markForCheck();
+          this.notifyClose(event);
         };
         void exit.finished.then(finish, finish);
         return;

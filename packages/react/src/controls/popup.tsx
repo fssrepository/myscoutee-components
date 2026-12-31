@@ -61,7 +61,7 @@ export function Popup({model: input, children, active: enabled = true, zIndex, h
       + (control.iconSize === 'large' ? ' ui-popup__action--large-icon' : '') + (!control.label ? ' ui-popup__action--icon-only' : '')
       + (control.compactOnMobile ? ' ui-popup__action--compact-mobile' : '')}
       data-guide-field={control.guideFieldId} data-guide-control={control.id} data-guide-activate-on-step={control.guideActivateOnStep}
-      data-guide-active={control.active} aria-label={t(control.ariaLabel || control.label || control.id)} disabled={control.disabled}
+      data-guide-active={control.active} aria-pressed={control.active} aria-label={t(control.ariaLabel || control.label || control.id)} disabled={control.disabled}
       onClick={e => {
         const event = {action:control, sourceEvent:e.nativeEvent};
         m.onAction?.(event);

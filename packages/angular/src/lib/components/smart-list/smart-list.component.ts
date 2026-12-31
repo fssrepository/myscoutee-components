@@ -10,6 +10,7 @@ import type { RatingSnapshot } from '../../../../../common/src/lib/foundation/ut
 import { CommonModule } from '@angular/common';
 import {
   AfterViewInit,
+  afterNextRender,
   ChangeDetectionStrategy,
   ChangeDetectorRef,
   Component,
@@ -327,6 +328,7 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
   private pendingScrollResetAfterViewInit = false;
   private loadSequence = 0;
   private loadingCounter = 0;
+  private pendingRender: { initial: boolean; incoming?: ReadonlySet<T>; finish: () => void } | null = null;
   private loadingStartedAtMs = 0;
   private autoplayTimer: ReturnType<typeof setInterval> | null = null;
   private autoplayPaused = false;
@@ -490,6 +492,7 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
 
   ngAfterViewInit(): void {
     this.afterViewInit = true;
+    this.finishAfterRender();
     if (this.pendingScrollResetAfterViewInit) {
       this.pendingScrollResetAfterViewInit = false;
       this.resetScrollSoon();
@@ -600,7 +603,7 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
       : this.resolvedLoadingDelayMs() > 0;
     if (!enabled) return null;
     const kind = this.resolveConfigValue(header?.kind, 'bar');
-    if (kind === 'load-ring' && (!this.initialLoading || this.items.length)) return null;
+    if (kind === 'load-ring' && !this.pendingRender?.initial && (!this.initialLoading || this.items.length)) return null;
     const placement = this.resolveConfigValue<IndicatorPlacement>(this.config.headerProgress?.placement, 'inline');
     const state = this.resolveConfigValue<SmartListHeaderProgressState>(this.config.headerProgress?.state, 'active');
     const config = this.indicatorBarConfig({
@@ -661,6 +664,8 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
     const markerQuery = customMarkers ? this.currentQuery() : undefined;
     return {
       retained, overlay, header, sticky, horizontal, mobileStepper, stack, empty,
+      preparing: this.initialLoading || !!this.pendingRender?.initial,
+      incoming: this.pendingRender?.incoming,
       page: list ? null : this.pageCardModel(),
       menuItems: this.dispatchedMenuItems(),
       compact: this.shouldUseCompactHorizontal(horizontal),
@@ -888,6 +893,7 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
     retainedPositions?: readonly number[] | number
   ): void {
     this.finiteStepper.setEmptyCursor(false, { notify: false });
+    const firstRender = items.length > 0 && (this.initialLoading || this.pendingRender?.initial || !this.items.length);
     this.clearLoadingAnimation();
     this.loading = false;
     this.initialLoading = false;
@@ -909,6 +915,10 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
     }
     this.syncGroups();
     this.finiteStepper.syncBounds();
+    if (firstRender) {
+      this.startLoadingAnimation();
+      this.endLoadingAnimation({ initial: true });
+    }
     this.emitState();
     this.cdr.markForCheck();
     this.refreshSurfaceSoon();
@@ -1894,6 +1904,7 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
       : null;
     let handledManualPrepend = false;
     let shouldAnimateEmptyAppendCompletion = false;
+    let incoming: ReadonlySet<T> | undefined;
 
     try {
       const [result] = await Promise.all([
@@ -1906,6 +1917,9 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
       }
 
       const nextItems = this.pageItems(result);
+      if (!isInitial && !shouldSuppressVisibleLoadingProgress && nextItems.length) {
+        incoming = new Set(nextItems);
+      }
       shouldAnimateEmptyAppendCompletion = !isInitial && nextItems.length === 0;
       if (shouldUseReverseAppendAnchorRestore) {
         reverseAppendAnchorContext = this.captureReverseAppendAnchorContext() ?? reverseAppendAnchorContext;
@@ -1934,6 +1948,8 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
       this.awaitScrollResetBaselineTop = null;
       this.awaitScrollResetBaselineReverseDistance = null;
       this.endLoadingAnimation({
+        initial: isInitial,
+        incoming,
         forceAnimatedCompletion: shouldAnimateEmptyAppendCompletion
       });
       this.syncGroups();
@@ -2859,6 +2875,7 @@ export class SmartListComponent<T, TFilters extends SmartListFilters = SmartList
     this.groups = [];
     this.stickyLabel = snapshot.stickyLabel || this.resolveEmptyStickyLabel();
     this.finiteStepper.syncBounds();
+    this.finishAfterRender();
   }
 
   private seedPageProgress(): void {
@@ -3534,6 +3551,7 @@ private updateListSnapNearEndSuppression(scrollElement?: HTMLDivElement | null):
   }
 
   private startLoadingAnimation(): void {
+    this.pendingRender = null;
     this.loadingCounter += 1;
     if (this.loadingCounter > 1) {
       return;
@@ -3556,7 +3574,7 @@ private updateListSnapNearEndSuppression(scrollElement?: HTMLDivElement | null):
     );
   }
 
-  private endLoadingAnimation(options: { forceAnimatedCompletion?: boolean } = {}): void {
+  private endLoadingAnimation(options: { initial?: boolean; incoming?: ReadonlySet<T>; forceAnimatedCompletion?: boolean } = {}): void {
     if (this.loadingCounter === 0) {
       return;
     }
@@ -3565,8 +3583,37 @@ private updateListSnapNearEndSuppression(scrollElement?: HTMLDivElement | null):
       return;
     }
     this.stopLoadingInterval();
-    const elapsed = Math.max(0, performance.now() - this.loadingStartedAtMs);
     const forceAnimatedCompletion = options.forceAnimatedCompletion === true;
+    if (this.loadFailed) {
+      this.completeLoadingAnimation(forceAnimatedCompletion);
+      return;
+    }
+    // Data is available for rendering. Keep the indicator until the new rows
+    // have had a paint, without blocking pagination or starting another load.
+    this.pendingRender = {
+      initial: options.initial === true,
+      incoming: options.incoming,
+      finish: () => this.completeLoadingAnimation(forceAnimatedCompletion)
+    };
+    this.finishAfterRender();
+  }
+
+  private finishAfterRender(): void {
+    const pending = this.pendingRender;
+    if (!pending || !this.afterViewInit || (this.isPageMode() && this.stepper.renderDeferred)) return;
+    afterNextRender(() => {
+      if (pending !== this.pendingRender) return;
+      this.afterListLayout(() => {
+        if (pending !== this.pendingRender) return;
+        this.pendingRender = null;
+        pending.finish();
+        this.cdr.markForCheck();
+      });
+    }, { injector: this.itemTemplateInjector });
+  }
+
+  private completeLoadingAnimation(forceAnimatedCompletion: boolean): void {
+    const elapsed = Math.max(0, performance.now() - this.loadingStartedAtMs);
     if (!forceAnimatedCompletion && elapsed < SmartListComponent.QUICK_COMPLETE_THRESHOLD_MS) {
       this.loadingProgress = 0;
       this.loadingOverdue = false;
@@ -3601,6 +3648,7 @@ private updateListSnapNearEndSuppression(scrollElement?: HTMLDivElement | null):
   }
 
   private clearLoadingAnimation(): void {
+    this.pendingRender = null;
     this.stopLoadingInterval();
     if (this.loadingCompleteTimer) {
       clearTimeout(this.loadingCompleteTimer);
@@ -3747,7 +3795,7 @@ private updateListSnapNearEndSuppression(scrollElement?: HTMLDivElement | null):
       currentView: this.currentViewKey,
       hasMore: this.hasMore,
       loading: loadingVisible,
-      initialLoading: this.initialLoading,
+      initialLoading: this.initialLoading || !!this.pendingRender?.initial,
       progress: this.progress,
       loadingProgress: loadingVisible ? Math.max(this.loadingProgress, this.stepper.pendingVisualKey ? 0.02 : 0) : 0,
       loadingOverdue: loadingVisible ? this.loadingOverdue : false,
@@ -4002,7 +4050,7 @@ private updateListSnapNearEndSuppression(scrollElement?: HTMLDivElement | null):
     if (!this.isPageMode()) {
       return this.hasLoadingProgress();
     }
-    if (this.stepper.pendingVisualKey) {
+    if (this.pendingRender || this.stepper.pendingVisualKey) {
       return true;
     }
     if (this.initialLoading) {
@@ -4230,9 +4278,11 @@ private updateListSnapNearEndSuppression(scrollElement?: HTMLDivElement | null):
     }
     if (this.stepper.hasPageData(pageKey) && options.force !== true) {
       if (isInitial) {
+        this.startLoadingAnimation();
         this.initialLoading = false;
         this.items = [...this.stepper.itemsForAnchor(anchor)];
         this.total = this.stepper.totalForAnchor(anchor, this.items.length);
+        this.endLoadingAnimation({ initial: true });
         this.emitState();
         this.cdr.markForCheck();
       }
@@ -4294,7 +4344,7 @@ private updateListSnapNearEndSuppression(scrollElement?: HTMLDivElement | null):
       this.stepperPageLoadAbortController = null;
       this.stepper.clearPendingPage();
       this.loading = false;
-      this.endLoadingAnimation();
+      this.endLoadingAnimation({ initial: isInitial });
       if (!this.stepper.renderDeferred) {
         this.refreshSurfaceSoon();
       }

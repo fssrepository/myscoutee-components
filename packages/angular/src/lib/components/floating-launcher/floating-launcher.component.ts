@@ -26,7 +26,6 @@ export class FloatingLauncherComponent {
   private readonly host: ElementRef<HTMLElement> = inject(ElementRef);
   private readonly launchers = inject(FloatingLauncherRegistry);
   private readonly lift = signal(0);
-  private ratingPanelAnchor = false;
   private frame = 0;
   protected readonly dragging = signal(false);
   protected readonly targeted = signal(false);
@@ -75,7 +74,7 @@ export class FloatingLauncherComponent {
     if (event.phase === 'end' && hit) {
       this.positionChange.emit({ x: 0, y: 0 });
       this.dismissed.emit();
-    } else if (event.moved && this.lift() && !this.ratingPanelAnchor) {
+    } else if (event.moved && this.lift()) {
       // Dropping chooses the visible location, including the previous clearance.
       // Do not jump back down when dragging horizontally away from an obstacle.
       const position = this.displayPosition;
@@ -94,33 +93,14 @@ export class FloatingLauncherComponent {
     const rect = menu.getBoundingClientRect();
     if (!rect.width || !rect.height || viewport.getComputedStyle(menu).visibility === 'hidden') return;
     const mobile = isMobileViewport(viewport.innerWidth);
-    // Keep the existing anchor steady during a tour or divider resize. Peer
-    // clearance still applies if a launcher is dragged over the other one.
-    const frozen = mobile && !!document.querySelector('.explanation-guide-overlay, .activities-rate-profile-stack.is-resizing');
-    const rail = mobile && !frozen ? host.closest<HTMLElement>('.floating-launcher-rail:not(.is-embedded)') : null;
-    const rates = rail ? document.querySelector('app-activities-popup .smart-list__surface--retained-fullscreen') : null;
-    const home = rail && !rates && !document.querySelector('.ui-popup')
-      ? document.querySelector<HTMLElement>('.home-smart-list .smart-list__fullscreen-card--active') : null;
-    const panel = rates ?? home;
-    if (!frozen) this.ratingPanelAnchor = !!(rail && panel);
-    // Keep automatic clearance separate from the user's drag position.
+    // A shared rail owns the whole stack. Scrolling cards, opening dialogs and
+    // changing lists must not move individual buttons away from their slots.
+    const rail = host.closest('.floating-launcher-rail:not(.is-embedded)');
+    const frozen = mobile && !rail && !!document.querySelector('.explanation-guide-overlay, .activities-rate-profile-stack.is-resizing');
     const baseTop = rect.top + this.lift();
     let top = frozen ? rect.top : baseTop;
-    if (rail && panel) {
-      // Anchor both launchers to the panel, independently of scrolling cards
-      // and controls appearing/disappearing. Fullscreen has a fixed footer.
-      const bottomInset = rates?.closest('.activities-popup-rates-fullscreen') ? 96 : 56;
-      // The page-turn transforms the card, but not its SmartList layout slot.
-      // Measure that slot so every Home using this launcher keeps its anchor.
-      const bottom = (home
-        ? home.parentElement!.getBoundingClientRect().top + home.offsetTop + home.offsetHeight
-        : panel.getBoundingClientRect().bottom) - bottomInset;
-      top -= rail.getBoundingClientRect().bottom - bottom;
-    }
     const gap = 8;
-    // Desktop and anchored panels only compare registered launchers. Panel
-    // placement never depends on Save buttons or individual card eyes.
-    const obstacles: LauncherObstacle[] = mobile && !frozen && !this.ratingPanelAnchor
+    const obstacles: LauncherObstacle[] = mobile && !rail && !frozen
       ? [...document.querySelectorAll<HTMLElement>(
         '.document-viewer-actions, .rate__commit, .form-flow__save, .form-flow__group-header-menu, .form-flow__table-actions, .shared-card-profile-view-btn'
       )].flatMap(element => {

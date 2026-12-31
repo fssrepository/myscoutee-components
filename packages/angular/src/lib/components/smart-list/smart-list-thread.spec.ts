@@ -438,6 +438,7 @@ describe('SmartList message history', () => {
     expect(load).toHaveBeenCalledTimes(2);
     await renderPage([], null, 6);
     expect(list.isLoadingActive()).toBe(true);
+    await tick(48);
     expect(list.indicatorBarConfig().position).toBe(1);
     await tick(150);
     expect(list.isLoadingActive()).toBe(false);

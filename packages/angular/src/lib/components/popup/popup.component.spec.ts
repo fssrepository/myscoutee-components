@@ -84,7 +84,7 @@ describe('popup controls', () => {
     const surface = fixture.nativeElement.querySelector('.ui-popup');
     let finish!: () => void;
     const finished = new Promise<void>(resolve => { finish = resolve; });
-    surface.getAnimations = () => [{ animationName: 'ui-popup-dismiss', finished }];
+    surface.querySelector('.ui-popup__panel').getAnimations = () => [{ transitionProperty: 'translate', finished }];
     const close = surface.querySelector('.ui-popup__close');
     close.click();
     close.click();

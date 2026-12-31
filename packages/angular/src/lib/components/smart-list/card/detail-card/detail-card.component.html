@@ -2,7 +2,9 @@
   @if (card.imageUrl; as image) {
     <div class="ui-detail-card__image" [appLazyBgImage]="image" [appLazyImageRetainLoaded]="true"
       [attr.role]="card.imageAlt ? 'img' : null" [attr.aria-label]="card.imageAlt || null"
-      [attr.aria-hidden]="card.imageAlt ? null : 'true'"></div>
+      [attr.aria-hidden]="card.imageAlt ? null : 'true'">
+      <app-indicator class="ui-detail-card__image-loader" kind="spinner-ring" size="sm" aria-hidden="true"></app-indicator>
+    </div>
   }
   <div class="ui-detail-card__copy">
     <h2><ng-content select="a[cardTitle]">{{ card.title }}</ng-content></h2>

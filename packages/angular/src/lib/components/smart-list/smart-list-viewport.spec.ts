@@ -942,11 +942,15 @@ describe('SmartList scrolling, pagination and retained card views', () => {
     list.beginHostedLoading();
     await tick(200);
     list.endHostedLoading();
+    await tick();
+    await tick(48);
     expect(secondRequest).toBe(true);
     // The first completion would normally dismiss the indicator while the second owner is busy.
     await tick(200);
     expect(list.indicatorBarConfig().state).toBe('loading');
     list.endHostedLoading();
+    await tick();
+    await tick(48);
     expect(list.indicatorBarConfig()).toMatchObject({ state: 'loading', position: 1 });
     await tick(200);
     expect(list.indicatorBarConfig()).toMatchObject({ state: 'scrolling', position: 0 });
@@ -962,7 +966,8 @@ describe('SmartList scrolling, pagination and retained card views', () => {
     await tick(160);
     list.endHostedLoading();
     expect(list.isLoadingActive()).toBe(true);
-    await tick(110);
+    await tick();
+    await tick(150);
     expect(list.isLoadingActive()).toBe(false);
     list.beginHostedLoading();
     list.clearHostedLoading();

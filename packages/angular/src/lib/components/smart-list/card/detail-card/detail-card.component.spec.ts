@@ -8,6 +8,7 @@ describe('DetailCard', () => {
     fixture.componentRef.setInput('card', { title: 'Article', imageUrl: 'cover.webp', contentHtml: '<p>Copy</p>' });
     fixture.detectChanges();
     const media = fixture.nativeElement.querySelector('.ui-detail-card__image');
+    expect(media.querySelector('app-indicator[kind="spinner-ring"]')).not.toBeNull();
     expect(getComputedStyle(media).aspectRatio.replaceAll(' ', '')).toBe('16/9');
   });
 

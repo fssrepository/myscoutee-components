@@ -4,6 +4,8 @@
 @let horizontal = view.horizontal;
 <div
   class="smart-list__surface"
+  [class.smart-list__surface--preparing]="view.preparing"
+  [attr.aria-busy]="view.preparing ? 'true' : null"
   [class.smart-list__surface--retained-fullscreen]="retained"
   [class.smart-list__surface--horizontal]="horizontal"
   [class.smart-list__surface--timeline]="currentViewMode === 'timeline'"
@@ -11,7 +13,7 @@
   [class.smart-list__surface--fullscreen]="presentation === 'fullscreen'"
   [class.smart-list__surface--fullscreen-with-rating-bar]="presentation === 'fullscreen' && view.ratingMenu !== null"
 >
-  <div class="smart-list__stage">
+  <div class="smart-list__stage" [inert]="view.preparing">
     <div class="smart-list__stage-list-shell" [class.is-occluded]="overlay"
       [attr.aria-hidden]="overlay ? 'true' : null"
       [attr.inert]="overlay ? '' : null">
@@ -152,6 +154,7 @@
                   }
                   <div
                     class="smart-list__item-shell"
+                    [class.smart-list__item-shell--preparing]="view.incoming?.has(row.context.$implicit)"
                     [attr.data-group-label]="group.label || null"
                     [attr.data-smart-list-index]="group.startIndex + itemIndex"
                     [attr.data-smart-list-anchor]="row.anchor"

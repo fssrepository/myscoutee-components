@@ -168,6 +168,7 @@
       [class.ui-popup__action--large-icon]="control.iconSize === 'large'"
       [class.ui-popup__action--compact-mobile]="control.compactOnMobile"
       [disabled]="control.disabled"
+      [attr.aria-pressed]="control.active ?? null"
       [attr.aria-label]="(control.ariaLabel || control.label || control.id) | i18n"
       (click)="selectAction(control, $event)"
     >

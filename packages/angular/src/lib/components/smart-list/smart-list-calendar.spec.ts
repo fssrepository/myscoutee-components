@@ -570,6 +570,8 @@ describe('SmartList calendar and timeline pages', () => {
     const [query] = load.mock.calls[0];
     await list['loadPageWindow']();
     await list['preloadAnchorPage'](start, query);
+    await settle();
+    await settle();
     expect(load).toHaveBeenCalledOnce();
     expect(state).toHaveBeenLastCalledWith(expect.objectContaining({
       initialLoading: false, items: bookings, total: bookings.length
@@ -654,6 +656,8 @@ describe('SmartList calendar and timeline pages', () => {
     expect(list.itemsSnapshot()).toEqual([]);
     await settle(50);
     expect(list.itemsSnapshot()).toEqual(bookings);
+    expect(list.isLoadingActive()).toBe(true);
+    await settle(150);
     expect(state).toHaveBeenLastCalledWith(expect.objectContaining({loading:false}));
   });
   it.each(['page', 'slot'])('leaves the scroll position alone when the counter %s is detached before paint', async missing => {

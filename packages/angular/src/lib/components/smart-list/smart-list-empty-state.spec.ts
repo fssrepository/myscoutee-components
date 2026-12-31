@@ -279,7 +279,9 @@ describe('SmartList existing empty states', () => {
     fixture.destroy();
   });
 
-  it('removes the carousel load ring when card data arrives, without leaving a progress bar', async () => {
+  it('removes the carousel load ring after rendering the cards, without leaving a progress bar', async ({ onTestFinished }) => {
+    vi.useFakeTimers();
+    onTestFinished(() => { vi.useRealTimers(); });
     const result = new Subject<PageResult<unknown>>();
     const fixture = TestBed.createComponent(SmartListComponent);
     fixture.componentRef.setInput('config', {
@@ -297,7 +299,11 @@ describe('SmartList existing empty states', () => {
     expect(fixture.nativeElement.querySelector('.app-indicator--bar')).toBeNull();
 
     result.next({ items: [{ id: 'slide' }], total: 1, nextCursor: null });
-    await vi.waitFor(() => expect(fixture.componentInstance['initialLoading']).toBe(false));
+    await vi.advanceTimersByTimeAsync(0);
+    fixture.detectChanges();
+    expect(fixture.componentInstance.itemsSnapshot()).toHaveLength(1);
+    expect(fixture.nativeElement.querySelector('.app-indicator--load-ring')).not.toBeNull();
+    await vi.advanceTimersByTimeAsync(48);
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('.smart-list--horizontal')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('.smart-list__header-progress-shell')).toBeNull();

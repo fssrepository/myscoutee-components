@@ -12,11 +12,17 @@
 }
 
 .ui-detail-card__image {
+  display: grid;
+  place-items: center;
   aspect-ratio: 16 / 9;
   width: 100%;
   border-radius: clamp(1rem, 2.5cqi, 2rem);
   background: var(--deployment-surface-muted, #f3f4f6) center / cover no-repeat;
   overflow: hidden;
+}
+
+.ui-detail-card__image:not(.lazy-bg-loading) > .ui-detail-card__image-loader {
+  display: none;
 }
 
 @container (min-width: 40rem) {

@@ -107,7 +107,7 @@ describe('FloatingLauncherComponent geometry scheduling', () => {
 
     function mobile(top = 720) {
       const { fixture, flush } = launcher();
-      const rail = box('floating-launcher-rail', new DOMRect(320, 0, 60, 800));
+      const rail = box('', new DOMRect(320, 0, 60, 800));
       rail.append(fixture.nativeElement);
       const child = fixture.debugElement.query(By.directive(AppMenuComponent));
       const menu = child.componentInstance as AppMenuComponent;
@@ -245,30 +245,24 @@ describe('FloatingLauncherComponent geometry scheduling', () => {
       expect(elementsFromPoint).toHaveBeenCalledExactlyOnceWith(195, 330);
     });
 
-    it('anchors to the active card layout slot instead of following a transformed card', () => {
-      const { measure, rail } = mobile();
+    it.each([false, true])('keeps the rail fixed across Home, dialogs and Ratings (fullscreen=%s)', fullscreen => {
+      const { measure, rail, moved, drag } = mobile();
+      rail.classList.add('floating-launcher-rail');
       const list = box('home-smart-list', new DOMRect(0, 100, 390, 700));
       const card = box('smart-list__fullscreen-card--active', new DOMRect(40, -900, 200, 300), list);
-      Object.defineProperties(card, { offsetTop: { value: 40 }, offsetHeight: { value: 500 } });
-      expect(measure().y).toBe(-216);
-      expect(card.getBoundingClientRect).not.toHaveBeenCalled();
+      expect(measure().y).toBe(0);
       const popup = box('ui-popup', new DOMRect());
       expect(measure().y).toBe(0);
-      popup.remove();
-      rail.classList.add('is-embedded');
-      expect(measure().y).toBe(0);
-    });
-
-    it.each([false, true])('keeps the rating panel anchored during and after a drag (fullscreen=%s)', fullscreen => {
-      const { measure, moved, drag } = mobile();
-      const panel = box(fullscreen ? 'activities-popup-rates-fullscreen' : '', new DOMRect(), area, 'app-activities-popup');
-      box('smart-list__surface--retained-fullscreen', new DOMRect(0, 0, 390, 700), panel);
+      const panel = box(fullscreen ? 'activities-popup-rates-fullscreen' : '', new DOMRect(), popup, 'app-activities-popup');
+      const surface = box('smart-list__surface--retained-fullscreen', new DOMRect(0, 0, 390, 700), panel);
       const action = box('rate__commit', new DOMRect(310, 720, 70, 40));
-      expect(measure().y).toBe(fullscreen ? -196 : -156);
+      expect(measure().y).toBe(0);
       drag('start');
       drag('end', 300, 240);
       expect(moved).not.toHaveBeenCalled();
-      expect(action.getBoundingClientRect).not.toHaveBeenCalled();
+      popup.remove();
+      expect(measure().y).toBe(0);
+      for (const node of [card, surface, action]) expect(node.getBoundingClientRect).not.toHaveBeenCalled();
     });
 
     it.each(['explanation-guide-overlay', 'activities-rate-profile-stack is-resizing'])(
