@@ -11,7 +11,7 @@ app-popup {
   --text-muted: rgba(23, 41, 66, 0.72);
 }
 
-.ui-popup {
+.ui-popup, .ui-popup-surface {
   position: fixed;
   inset: 0;
   z-index: 2300;
@@ -19,6 +19,36 @@ app-popup {
   align-items: flex-start;
   justify-content: center;
   padding: 1rem;
+}
+
+// Retained editors toggle display. Other dialogs leave with their Angular view.
+.ui-popup--leaving, .ui-popup-surface[inert] {
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ui-popup-surface {
+    transition: opacity 140ms ease-out, display 140ms allow-discrete;
+    > .ui-popup__panel { transition: translate 160ms ease-out; }
+    &[inert] {
+      opacity: 0;
+      > .ui-popup__panel { translate: 0 6px; }
+    }
+  }
+
+  @starting-style {
+    .ui-popup-surface {
+      opacity: 0;
+      > .ui-popup__panel { translate: 0 6px; }
+    }
+  }
+
+  .ui-popup-surface.ui-popup--leaving {
+    animation: ui-popup-dismiss 120ms ease-in forwards;
+    > .ui-popup__panel { translate: 0 6px; }
+  }
+
+  @keyframes ui-popup-dismiss { to { opacity: 0; } }
 }
 
 .ui-popup--fullscreen {
@@ -636,7 +666,7 @@ app-popup {
     overflow: hidden;
   }
 
-  .ui-popup {
+  .ui-popup, .ui-popup-surface {
     padding: 0;
     align-items: stretch;
   }
@@ -866,3 +896,21 @@ app-popup {
 }
 
 .ui-popup__action .ui-popup__icon--mirrored { transform: scaleX(-1); }
+
+// Editor bodies only animate while Angular inserts or removes them.
+@media (prefers-reduced-motion: no-preference) {
+  .ui-panel-open, .ui-panel-close {
+    interpolate-size: allow-keywords;
+    overflow: clip;
+    animation: ui-panel-reveal 180ms ease-out;
+  }
+  .ui-panel-close {
+    pointer-events: none;
+    animation-direction: reverse;
+    animation-duration: 130ms;
+  }
+  @keyframes ui-panel-reveal {
+    from { height: 0; opacity: 0; }
+    to { height: auto; opacity: 1; }
+  }
+}

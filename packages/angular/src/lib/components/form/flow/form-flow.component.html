@@ -158,7 +158,7 @@
                     @if (control.kind === 'toggle') {
                       <app-menu class="form-flow__group-header-menu" [attr.data-guide-field]="control.guideFieldId ?? null"
                         kind="inline" layout="row" [disabled]="view.disabled || control.disabled === true"
-                        [items]="[{id: control.id, kind: 'toggle', toggleStyle: 'on-off', checked: fieldSteps[stepIndex].header!.value === true, ariaLabel: control.label || ''}]"
+                        [items]="[{id: control.id, kind: 'toggle', toggleStyle: 'on-off', palette: step.palette === 'violet' || step.palette === 'green' || step.palette === 'orange' ? step.palette : 'blue', checked: fieldSteps[stepIndex].header!.value === true, ariaLabel: control.label || ''}]"
                         (itemSelect)="updateControlValue(control, fieldSteps[stepIndex].header!.value !== true)"></app-menu>
                     } @else {
                     @let menu = fieldSteps[stepIndex].header!.menu!;

@@ -405,6 +405,8 @@ export const SingleRow = memo(function SingleRow({ card, onSelect, onMenuSelect 
       ));
   const items = buildCardMenuItems(card, null, 'action', 'blue');
   const clickable = card.clickable ?? !!onSelect;
+  const hasLeading = !!(card.avatarUrl || card.icon || card.avatarInitials);
+  const hasTopRight = !!card.unread || badges.some(b => b.position === 'top-right');
   return (
     <div data-ui="single-row">
       <article
@@ -415,6 +417,9 @@ export const SingleRow = memo(function SingleRow({ card, onSelect, onMenuSelect 
         className={classes(
           'motion-static ui-single-row',
           card.toneClass,
+          !hasLeading && 'ui-single-row--no-leading',
+          hasTopRight && 'ui-single-row--with-top-right',
+          !!items.length && 'ui-single-row--with-menu-actions',
           card.menuPosition === 'top-right' && 'ui-single-row--menu-top-right',
           clickable && 'ui-single-row--clickable',
           card.surfaceTone && 'ui-single-row--tone-' + card.surfaceTone,
@@ -422,13 +427,13 @@ export const SingleRow = memo(function SingleRow({ card, onSelect, onMenuSelect 
         )}
       >
         {card.progressRing && <Indicator kind="action-ring" shape="surface" state="loading" />}
-        <span className="ui-single-row__top-right">
+        {hasTopRight && <span className="ui-single-row__top-right">
           {renderBadges('top-right')}
           {!!card.unread && (
             <span className="card-badge ui-single-row__corner-counter">{counterBadge(card.unread)}</span>
           )}
-        </span>
-        {(card.avatarUrl || card.icon || card.avatarInitials) && (
+        </span>}
+        {hasLeading && (
           <span
             aria-label={card.avatarAriaLabel || undefined}
             className={classes(

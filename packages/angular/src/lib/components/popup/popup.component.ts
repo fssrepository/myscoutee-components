@@ -64,6 +64,8 @@ export class PopupComponent<TContext = unknown> implements OnInit, OnChanges, On
 
   @ViewChild('surface') private surface?: ElementRef<HTMLElement>;
   private detachedSurface: HTMLElement | null = null;
+  private retained = false;
+  private dismissing = false;
 
   private readonly popupPresenceStore = inject(PopupPresenceStore);
   private readonly overlayNavigation = inject(OverlayNavigationStore);
@@ -108,6 +110,7 @@ export class PopupComponent<TContext = unknown> implements OnInit, OnChanges, On
   }
 
   ngOnChanges(changes: SimpleChanges): void {
+    if (changes['active']) this.retained = true;
     if (!this.panelClasses) return;
     if (changes['model']) this.preparePopup();
     else this.syncPresence();
@@ -256,6 +259,30 @@ export class PopupComponent<TContext = unknown> implements OnInit, OnChanges, On
   }
 
   protected emitClose(event: Event): void {
+    if (this.dismissing) return;
+    const surface = this.surface?.nativeElement;
+    // Closing can destroy the entire parent view. Finish the exit before
+    // notifying the owner. Retained editors already transition via [active].
+    if (surface && !this.retained && surface.getAnimations) {
+      surface.classList.add('ui-popup--leaving');
+      const exit = surface.getAnimations().find(animation =>
+        'animationName' in animation && animation.animationName === 'ui-popup-dismiss');
+      if (exit) {
+        this.dismissing = true;
+        const finish = () => {
+          surface.classList.remove('ui-popup--leaving');
+          this.dismissing = false;
+          if (surface.isConnected) this.notifyClose(event);
+        };
+        void exit.finished.then(finish, finish);
+        return;
+      }
+      surface.classList.remove('ui-popup--leaving');
+    }
+    this.notifyClose(event);
+  }
+
+  private notifyClose(event: Event): void {
     this.popupModel.onClose?.(event);
     this.closeRequested.emit(event);
   }

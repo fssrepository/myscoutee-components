@@ -1,7 +1,8 @@
 <div
   #surface
   [attr.data-guide-surface]="active ? guideContext : null"
-  class="ui-popup"
+  class="ui-popup-surface"
+  [attr.inert]="active ? null : ''"
   [class.ui-popup]="active"
   [class.ui-popup--hides-floating-controls]="active && popupModel.hideFloatingControls === true"
   [class.ui-popup--anchored]="!!popupModel.anchorRect"

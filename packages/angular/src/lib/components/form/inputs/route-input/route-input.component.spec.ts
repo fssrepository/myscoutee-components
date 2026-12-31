@@ -63,7 +63,7 @@ describe('RouteInputComponent', () => {
     fixture.componentRef.setInput('readOnly', true);
     fixture.componentInstance.writeValue(['Budapest']); fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('.route-input__open-btn')).toBeNull();
-    expect(fixture.nativeElement.querySelector('.route-input__toggle').disabled).toBe(true);
+    expect(fixture.nativeElement.querySelector('.route-input__toggle button').disabled).toBe(true);
   });
   it('opens the same encoded directions from the host and lazy editor, with stop search kept separate', async () => {
     const map = vi.spyOn(window, 'open').mockImplementation(() => null);
@@ -191,7 +191,7 @@ describe('RouteInputComponent', () => {
     component.registerOnTouched(touched);
     component.writeValue(undefined);
     fixture.detectChanges();
-    fixture.nativeElement.querySelector('.route-input__toggle').click();
+    fixture.nativeElement.querySelector('.route-input__toggle button').click();
     expect(onEnabledChange).toHaveBeenCalledExactlyOnceWith(true);
     component.setDisabledState(true);
     component['toggleRouteEnabled']();

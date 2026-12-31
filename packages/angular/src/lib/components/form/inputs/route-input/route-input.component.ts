@@ -17,6 +17,7 @@ import {
 import { ControlValueAccessor, NG_VALUE_ACCESSOR } from '@angular/forms';
 import { MatIconModule } from '@angular/material/icon';
 
+import { AppMenuComponent } from '../../../menu/index';
 import { I18nPipe } from '@fssrepository/myscoutee-components/foundation';
 import {
   RouteInputEditorStore,
@@ -29,7 +30,7 @@ import {
   standalone: true,
   imports: [
     CommonModule,
-    MatIconModule, I18nPipe
+    MatIconModule, AppMenuComponent, I18nPipe
   ],
   templateUrl: './route-input.component.html',
   styleUrl: '../../../../../../../common/src/lib/components/form/inputs/route-input/app-route-input.scss',

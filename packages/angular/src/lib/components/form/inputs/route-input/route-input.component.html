@@ -12,17 +12,9 @@
         <span class="route-input__subtitle">{{ view.subtitle | i18n }}</span>
       }
     </div>
-    <button
-      type="button"
-      class="route-input__toggle"
-      [class.is-on]="enabled"
-      [disabled]="locked || saving"
-      [attr.aria-pressed]="enabled"
-      (click)="toggleRouteEnabled($event)"
-    >
-      <mat-icon>{{ enabled ? 'toggle_on' : 'toggle_off' }}</mat-icon>
-      <span>{{ (enabled ? 'on' : 'off') | i18n }}</span>
-    </button>
+    <app-menu class="route-input__toggle" kind="inline" [disabled]="locked || saving"
+      [items]="[{ id: 'route', kind: 'toggle', toggleStyle: 'on-off', palette: 'blue', checked: enabled, ariaLabel: view.title }]"
+      (itemSelect)="toggleRouteEnabled($event.sourceEvent)" />
   </header>
 
   <div class="route-input__body">

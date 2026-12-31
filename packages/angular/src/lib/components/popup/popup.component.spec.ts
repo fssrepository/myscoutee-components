@@ -76,6 +76,25 @@ describe('popup controls', () => {
     expect(surface.style.zIndex).toBe(String(layer));
   });
 
+  it('finishes a single exit before the owner can remove the whole popup', async () => {
+    const fixture = TestBed.createComponent(PopupComponent);
+    const onClose = vi.fn();
+    fixture.componentRef.setInput('model', { title: 'Details', onClose });
+    fixture.detectChanges();
+    const surface = fixture.nativeElement.querySelector('.ui-popup');
+    let finish!: () => void;
+    const finished = new Promise<void>(resolve => { finish = resolve; });
+    surface.getAnimations = () => [{ animationName: 'ui-popup-dismiss', finished }];
+    const close = surface.querySelector('.ui-popup__close');
+    close.click();
+    close.click();
+    expect(onClose).not.toHaveBeenCalled();
+    finish();
+    await finished;
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(surface.classList.contains('ui-popup--leaving')).toBe(false);
+  });
+
   it('does not load date controls for an ordinary popup', () => {
     const load = vi.spyOn(FORM_FLOW_BUILTIN_CONTROLS['date-input'], 'load');
     const fixture = TestBed.createComponent(PopupComponent);
@@ -181,9 +200,11 @@ describe('retained popup visibility', () => {
     expect(fixture.nativeElement.querySelector('.ui-popup')).toBeNull();
     expect(fixture.nativeElement.querySelector('input')).toBe(input);
     expect(input.closest('[style]').style.display).toBe('none');
+    expect(input.closest('.ui-popup-surface').hasAttribute('inert')).toBe(true);
     fixture.componentInstance.open.set(true); fixture.detectChanges();
     expect(presence.visible()).toBe(true);
     expect(fixture.nativeElement.querySelector('.ui-popup input')).toBe(input);
+    expect(input.closest('.ui-popup-surface').hasAttribute('inert')).toBe(false);
     fixture.destroy(); expect(presence.visible()).toBe(false);
   });
 });

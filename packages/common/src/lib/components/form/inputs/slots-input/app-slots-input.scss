@@ -80,47 +80,6 @@
   min-width: 0;
 }
 
-.event-slots-enable-btn {
-  min-width: 82px;
-  min-height: 38px;
-  padding: 0.3rem 0.62rem;
-  border-radius: 999px;
-  border: 1px solid rgba(128, 149, 176, 0.24);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.4rem;
-  color: #5b6e8e;
-  background: linear-gradient(180deg, #f4f7fb 0%, #e9eff7 100%);
-  font-size: 0.76rem;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  box-shadow: 0 2px 7px rgba(29, 53, 86, 0.08);
-  cursor: pointer;
-}
-
-.event-slots-enable-btn-on {
-  background: linear-gradient(180deg, #ecf8ee 0%, #ddf1e2 100%);
-  border-color: rgba(44, 126, 72, 0.32);
-  color: #2d7d47;
-}
-
-.event-slots-enable-btn:disabled {
-  cursor: default;
-  opacity: 0.58;
-  pointer-events: none;
-  filter: grayscale(0.35);
-  box-shadow: none;
-}
-
-.event-slots-enable-btn .mat-icon {
-  width: 18px;
-  height: 18px;
-  font-size: 18px;
-  line-height: 18px;
-}
-
 .event-slots-panel-body,
 .event-slots-summary,
 .event-slots-summary-list {

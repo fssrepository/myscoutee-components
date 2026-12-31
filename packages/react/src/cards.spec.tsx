@@ -736,3 +736,13 @@ it('updates compact pair height when width is unchanged and ignores duplicate la
     expect(element('article').style.width).toBe('340px');
   }
 });
+
+it('reserves the same action column for requests and private chats when the unread count changes', async () => {
+  const card: SingleRowData = { id: 'alice', title: 'Alice', menuActions: ['accept', 'remove'], timestampLabel: 'Today' };
+  await render(<SingleRow card={card} />);
+  expect(element('.ui-single-row--with-menu-actions.ui-single-row--no-leading .ui-single-row__side')).toBeTruthy();
+  expect(host.querySelector('.ui-single-row__top-right')).toBeNull();
+  await render(<SingleRow card={{ ...card, avatarInitials: 'A', menuActions: ['blockUser'], unread: 2 }} />);
+  expect(element('.ui-single-row--with-menu-actions.ui-single-row--with-top-right .ui-single-row__corner-counter').textContent).toBe('2');
+  expect(host.querySelector('.ui-single-row--no-leading')).toBeNull();
+});

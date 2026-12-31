@@ -259,7 +259,7 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
   @HostBinding('class.app-menu-host--inline-row-labelled-action')
   protected get hostInlineRowLabelledActionClass(): boolean {
     return this.isInlineRowLayout
-      && this.actionRowItems.some(item => this.itemVisualLayout(item) === 'action' && !!this.actionRowItemLabel(item));
+      && this.actionRowItems.some(item => this.itemVisualLayout(item) === 'action' && !!this.itemLabel(item));
   }
 
   @HostBinding('class.app-menu-host--draggable')
@@ -1021,7 +1021,7 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
     return this.itemVisualLayout(item) === 'icon';
   }
 
-  protected actionRowItemIcon(item: AppMenuItem<TId, TContext>, open: boolean, labelled: boolean, nested: boolean, active: boolean): string {
+  protected actionRowItemIcon(item: AppMenuItem<TId, TContext>, open: boolean, labelled: boolean, nested: boolean): string {
     if (open) {
       const openIcon = `${this.resolveLiveValue(item.closeIcon ?? item.openIcon) ?? ''}`.trim();
       if (openIcon) {
@@ -1031,8 +1031,7 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
         return 'close';
       }
     }
-    return this.itemIcon(item) || (this.isOnOffToggle(item)
-      ? (active ? 'toggle_on' : 'toggle_off') : '');
+    return this.itemIcon(item);
   }
 
   private actionRowItemImageStack(item: AppMenuItem<TId, TContext>) {
@@ -1049,15 +1048,10 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
     });
   }
 
-  protected actionRowItemLabel(item: AppMenuItem<TId, TContext>, active?: boolean): string {
-    return this.itemLabel(item) || (this.isOnOffToggle(item)
-      ? ((active ?? this.isItemActive(item)) ? 'on' : 'off') : '');
-  }
-
   protected actionView(item: AppMenuItem<TId, TContext>, atLimit: boolean, big: boolean) {
     const layout = this.itemVisualLayout(item);
     const active = this.isItemActive(item);
-    const label = this.actionRowItemLabel(item, active);
+    const label = this.itemLabel(item);
     const labelled = this.isLabeledActionRowItem(item, layout, label);
     const open = this.isActionRowItemOpen(item);
     const nested = this.hasNestedItems(item);
@@ -1073,8 +1067,8 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
       alt: image ? this.itemImageAlt(item, label) : '',
       fallback: showImage ? this.itemImageFallback(item, image, label) : '',
       stack: layout === 'image-stack' ? this.actionRowItemImageStack(item) : null,
-      icon: this.actionRowItemIcon(item, open, labelled, nested, active),
-      aria: this.itemAriaLabel(item) ?? (label || null),
+      icon: this.actionRowItemIcon(item, open, labelled, nested),
+      aria: this.itemAriaLabel(item) ?? (label || (this.isOnOffToggle(item) ? item.id : null)),
       disabled: this.isItemDisabled(item, atLimit, active),
       detail: big ? summary?.label || this.itemDetail(item) || this.itemDescription(item) : '',
       onOff: this.isOnOffToggle(item),
@@ -1337,7 +1331,7 @@ export class AppMenuComponent<TId extends string = string, TContext = unknown>
   }
 
   protected showActionRowToggleIndicator(item: AppMenuItem<TId, TContext>): boolean {
-    return this.isToggleItem(item) && !this.isOnOffToggle(item) && this.resolveBoolean(item.showToggleIndicator);
+    return this.isToggleItem(item) && (this.isOnOffToggle(item) || this.resolveBoolean(item.showToggleIndicator));
   }
 
   protected showTabsItemToggle(item: AppMenuItem<TId, TContext>): boolean {

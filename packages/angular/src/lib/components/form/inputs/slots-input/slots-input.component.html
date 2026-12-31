@@ -14,12 +14,9 @@
     </div>
     @if (panel.editable) {
     <div class="event-slots-panel-actions">
-      <button type="button" class="event-slots-enable-btn" [class.event-slots-enable-btn-on]="panel.enabled"
-        [class.event-slots-enable-btn-off]="!panel.enabled"
-        (click)="toggleSlotsEnabled($event)" [attr.aria-label]="panel.toggleAria | i18n">
-        <mat-icon>{{ panel.enabled ? 'toggle_on' : 'toggle_off' }}</mat-icon>
-        <span>{{ panel.enabled ? ('on' | i18n) : ('off' | i18n) }}</span>
-      </button>
+      <app-menu class="event-slots-enable-btn" kind="inline"
+        [items]="[{ id: 'slots', kind: 'toggle', toggleStyle: 'on-off', palette: 'slate', checked: panel.enabled, ariaLabel: panel.toggleAria }]"
+        (itemSelect)="toggleSlotsEnabled($event.sourceEvent)" />
     </div>
     }
     @if (panel.addItems.length) {
@@ -34,7 +31,7 @@
     }
   </div>
   @if (panel.enabled) {
-  <div class="event-slots-panel-body">
+  <div class="event-slots-panel-body" animate.enter="ui-panel-open" animate.leave="ui-panel-close">
     <div class="event-slots-summary">
       @if (summaryRows.length > 0) {
         <div class="event-slots-summary-list">

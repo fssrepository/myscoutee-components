@@ -286,6 +286,10 @@
   overflow: hidden;
 }
 
+.ui-single-row:has(> .ui-single-row__timestamp) > .ui-single-row__avatar {
+  align-self: start;
+}
+
 .ui-single-row__timestamp {
   grid-column: 1 / -1;
   justify-self: end;
@@ -462,19 +466,26 @@
   right: 3rem;
 }
 
-// Reserve the badge/action column in the layout so the existing text ellipsis
-// ends before those controls, including on narrow request cards.
-.ui-single-row--with-top-right:not(.ui-single-row--menu-top-right) {
+// Keep the menu above the status in the same column at every viewport width.
+.ui-single-row--with-top-right:not(.ui-single-row--menu-top-right),
+.ui-single-row--with-menu-actions:not(.ui-single-row--menu-top-right) {
   grid-template-columns: auto minmax(0, 1fr) fit-content(46%);
-  grid-template-areas:
-    'avatar main badge'
-    'avatar main actions';
+  grid-template-areas: 'avatar main actions';
 
   &.ui-single-row--no-leading {
     grid-template-columns: minmax(0, 1fr) fit-content(46%);
-    grid-template-areas:
-      'main badge'
-      'main actions';
+    grid-template-areas: 'main actions';
+  }
+
+  &.ui-single-row--with-top-right {
+    grid-template-areas: 'avatar main badge' 'avatar main actions';
+    &.ui-single-row--no-leading { grid-template-areas: 'main badge' 'main actions'; }
+
+    &.ui-single-row--with-menu-actions {
+      grid-template-areas: 'avatar main actions' 'avatar main badge';
+      grid-template-rows: max-content 1fr;
+      &.ui-single-row--no-leading { grid-template-areas: 'main actions' 'main badge'; }
+    }
   }
 
   .ui-single-row__avatar { grid-area: avatar; }

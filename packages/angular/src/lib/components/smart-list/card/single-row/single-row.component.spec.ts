@@ -168,3 +168,17 @@ it('keeps actions available while the row title is still missing', () => {
   fixture.nativeElement.querySelector('.ui-single-row__menu-trigger').click();
   expect(request).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({title: null}));
 });
+
+it('keeps the action column when a request row is reused as a private chat', () => {
+  const fixture = TestBed.createComponent(SingleRowComponent);
+  const root: HTMLElement = fixture.nativeElement;
+  const row = { id: 'alice', title: 'Alice', menuActions: ['accept', 'remove'], timestampLabel: 'Today' };
+  fixture.componentRef.setInput('row', row);
+  fixture.detectChanges();
+  expect(root.querySelector('.ui-single-row--with-menu-actions.ui-single-row--no-leading .ui-single-row__menu-trigger')).toBeTruthy();
+  expect(root.querySelector('.ui-single-row__top-right')).toBeNull();
+  fixture.componentRef.setInput('row', { ...row, avatarInitials: 'A', unread: 2, menuActions: ['blockUser'] });
+  fixture.detectChanges();
+  expect(root.querySelector('.ui-single-row--with-menu-actions.ui-single-row--with-top-right .ui-single-row__corner-counter')?.textContent).toBe('2');
+  expect(root.querySelector('.ui-single-row--no-leading')).toBeNull();
+});

@@ -44,11 +44,11 @@ describe('SlotsInputComponent standalone schedules', () => {
     input.setDisabledState(false);
     input.openScheduleEditor();
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('.event-slots-enable-btn')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.event-slots-enable-btn button')).toBeNull();
     expect(input['showSchedulePopup']).toBe(false);
     fixture.componentRef.setInput('readOnly', false);
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('.event-slots-enable-btn')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('.event-slots-enable-btn button')).not.toBeNull();
   });
 
   it.each(['Monthly', 'Quarterly', 'Yearly'])('saves a %s task schedule without event slot rows', async frequency => {
@@ -215,7 +215,7 @@ describe('SlotsInputComponent standalone schedules', () => {
     const { fixture, input, change, enabledChange } = setup();
     input.writeValue([{ id: 'a', startAt: '2026-03-20T11:00' }]);
     fixture.detectChanges();
-    const toggle: HTMLButtonElement = fixture.nativeElement.querySelector('.event-slots-enable-btn');
+    const toggle: HTMLButtonElement = fixture.nativeElement.querySelector('.event-slots-enable-btn button');
     input.openScheduleEditor();
     const event = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
     document.dispatchEvent(event);
@@ -563,11 +563,11 @@ describe('SlotsInputComponent standalone schedules', () => {
     fixture.detectChanges();
     const host: HTMLElement = fixture.nativeElement;
     expect(host.querySelectorAll('app-text-card')).toHaveLength(1);
-    host.querySelector<HTMLButtonElement>('.event-slots-enable-btn')!.click();
+    host.querySelector<HTMLButtonElement>('.event-slots-enable-btn button')!.click();
     fixture.detectChanges();
     expect(enabledChange).toHaveBeenCalledExactlyOnceWith(false);
     expect(host.querySelector('.event-slots-panel-body')).toBeNull();
-    host.querySelector<HTMLButtonElement>('.event-slots-enable-btn')!.click();
+    host.querySelector<HTMLButtonElement>('.event-slots-enable-btn button')!.click();
     fixture.detectChanges();
     expect(host.querySelector('.event-slots-summary-empty')).not.toBeNull();
   });

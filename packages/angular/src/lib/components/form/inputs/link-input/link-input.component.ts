@@ -20,6 +20,41 @@ interface LinkInputActionContext {
   url?: string;
 }
 
+// Only the Android host injects this origin-scoped WebMessageListener.
+interface ClipboardBridge extends EventTarget {
+  postMessage(id: string): void;
+}
+
+let pasteRequestId = 0;
+
+function readClipboardLink(): Promise<string | null> {
+  const bridge = (globalThis as typeof globalThis & { MyScouteeClipboard?: ClipboardBridge }).MyScouteeClipboard;
+  if (!bridge) return navigator.clipboard.readText();
+
+  const id = String(++pasteRequestId);
+  return new Promise<string | null>((resolve, reject) => {
+    const cleanup = () => {
+      clearTimeout(timeout);
+      bridge.removeEventListener('message', receive);
+    };
+    const receive = (event: Event) => {
+      const { data } = event as MessageEvent<string>;
+      if (data !== id && !data.startsWith(id + ':')) return;
+      cleanup();
+      // A cancelled dialog must leave the existing field intact.
+      resolve(data === id ? null : data.slice(id.length + 1));
+    };
+    const timeout = setTimeout(() => { cleanup(); reject(); }, 60000);
+    bridge.addEventListener('message', receive);
+    try {
+      bridge.postMessage(id);
+    } catch (error) {
+      cleanup();
+      reject(error);
+    }
+  });
+}
+
 @Component({
   selector: 'app-link-input',
   standalone: true,
@@ -202,11 +237,8 @@ export class LinkInputComponent implements ControlValueAccessor, OnChanges {
     const revision = ++this.pasteRevision;
     this.clipboardError.set('');
     try {
-      if (typeof navigator === 'undefined' || !navigator.clipboard?.readText) {
-        throw new Error('Clipboard unavailable');
-      }
-      const text = await navigator.clipboard.readText();
-      if (revision === this.pasteRevision) this.setValue(text, true);
+      const text = await readClipboardLink();
+      if (text !== null && revision === this.pasteRevision) this.setValue(text, true);
     } catch {
       if (revision === this.pasteRevision && !this.view.disabled && !this.readOnly) {
         this.clipboardError.set(this.i18n.translate('clipboard.paste.permission.help'));

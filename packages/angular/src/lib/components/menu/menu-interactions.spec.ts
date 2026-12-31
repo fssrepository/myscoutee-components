@@ -637,7 +637,7 @@ describe('Menu actions, links and live status', () => {
     menu.choose('available');
     expect(menu.change).toHaveBeenCalledExactlyOnceWith(['available']);
     expect(toggle.getAttribute('aria-pressed')).toBe('true');
-    expect(toggle.textContent).toContain('toggle_on');
+    expect(toggle.querySelector('.app-menu__tabs-toggle--active')).toBeTruthy();
   });
 
   it('exposes loading and completion status without leaking the previous action state', () => {

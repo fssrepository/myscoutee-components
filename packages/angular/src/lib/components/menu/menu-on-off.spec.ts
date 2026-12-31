@@ -10,7 +10,7 @@ describe('AppMenu on/off presentation', () => {
   });
   afterEach(() => { TestBed.resetTestingModule(); vi.unstubAllGlobals(); });
 
-  it('uses the existing toggle value accessor and updates its state label and icon in both directions', () => {
+  it('uses the existing toggle value accessor and moves the same switch in both directions', () => {
     const fixture = TestBed.createComponent(AppMenuComponent);
     fixture.componentRef.setInput('items', [{id: 'enabled', kind: 'toggle', toggleStyle: 'on-off', ariaLabel: 'Availability'}]);
     const changed = vi.fn();
@@ -20,14 +20,17 @@ describe('AppMenu on/off presentation', () => {
     const button: HTMLButtonElement = fixture.nativeElement.querySelector('button');
     expect(button.getAttribute('aria-label')).toBe('Availability');
     expect(button.getAttribute('aria-pressed')).toBe('false');
-    expect(button.textContent).toContain('toggle_off');
+    const track = button.querySelector('.app-menu__tabs-toggle')!;
+    expect(track.classList.contains('app-menu__tabs-toggle--active')).toBe(false);
+    expect(button.textContent.trim()).toBe('');
     button.click(); fixture.detectChanges();
     expect(changed).toHaveBeenLastCalledWith(['enabled']);
     expect(button.getAttribute('aria-pressed')).toBe('true');
-    expect(button.textContent).toContain('toggle_on');
+    expect(track.classList.contains('app-menu__tabs-toggle--active')).toBe(true);
     button.click(); fixture.detectChanges();
     expect(changed).toHaveBeenLastCalledWith([]);
-    expect(button.textContent).toContain('toggle_off');
+    expect(button.querySelector('.app-menu__tabs-toggle')).toBe(track);
+    expect(track.classList.contains('app-menu__tabs-toggle--active')).toBe(false);
     fixture.componentInstance.setDisabledState(true); fixture.detectChanges();
     button.click();
     expect(changed).toHaveBeenCalledTimes(2);

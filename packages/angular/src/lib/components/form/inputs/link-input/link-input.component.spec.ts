@@ -212,6 +212,27 @@ describe('LinkInputComponent', () => {
     expect(field.value).toBe('unchanged.org');
   });
 
+  it('asks Android only on Paste, ignores other fields and preserves the link on cancellation', async () => {
+    const bridge = Object.assign(new EventTarget(), { postMessage: vi.fn() });
+    const readText = vi.fn();
+    vi.stubGlobal('navigator', { userAgent: 'Android', clipboard: { readText } });
+    vi.stubGlobal('MyScouteeClipboard', bridge);
+    const { action, field, change, render } = await setup({}, 'original.org');
+    expect(bridge.postMessage).not.toHaveBeenCalled();
+    const reply = (data: string) => bridge.dispatchEvent(new MessageEvent('message', { data }));
+    action('paste');
+    reply('unrelated:ignored.org');
+    reply(bridge.postMessage.mock.calls[0][0]);
+    await render();
+    expect(field.value).toBe('original.org');
+    expect(change).not.toHaveBeenCalled();
+    action('paste');
+    reply(bridge.postMessage.mock.calls[1][0] + ':https://pasted.org/path');
+    await render();
+    expect(change).toHaveBeenCalledExactlyOnceWith('https://pasted.org/path');
+    expect(readText).not.toHaveBeenCalled();
+  });
+
   it('shows the permission hint for an unavailable or rejected clipboard and clears it after a successful retry', async () => {
     const { fixture, action, change, render } = await setup();
     vi.stubGlobal('navigator', {});

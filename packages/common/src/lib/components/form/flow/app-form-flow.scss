@@ -1477,3 +1477,12 @@
 }
 
 .form-flow__controls[hidden] { display: none; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .form-flow__slide-inner:has(> .form-flow__group-header [aria-pressed]) > .form-flow__controls {
+    interpolate-size: allow-keywords;
+    transition: height 180ms ease-out, opacity 150ms ease-out, display 180ms allow-discrete;
+    &[hidden] { height: 0; opacity: 0; }
+    @starting-style { height: 0; opacity: 0; }
+  }
+}
